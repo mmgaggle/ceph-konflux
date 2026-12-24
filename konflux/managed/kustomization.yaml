@@ -9,3 +9,4 @@ resources:
   - release-plan-admission-production.yaml
   - release-plan-admission-packages-rgw-staging.yaml
   - release-plan-admission-packages-rgw-production.yaml
+  - release-plan-admission-packages-rgw-ci.yaml

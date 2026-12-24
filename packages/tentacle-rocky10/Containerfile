@@ -6,6 +6,9 @@ FROM quay.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe6
 
 ARG CEPH_REF="tentacle"
 ARG CEPH_VERSION="20.2.6"
+ARG CEPH_GIT_URL=""
+ARG CEPH_GIT_REF=""
+ARG CEPH_GIT_SHA=""
 ARG BUILD_JOBS=""
 ARG RPMBUILD_OPTS="--without ceph_test_package --without selinux"
 
@@ -17,14 +20,21 @@ RUN set -eu && \
         createrepo_c \
         bzip2 \
         tar \
+        git \
+        wget \
         python3 \
+        python3-pip \
         curl && \
     dnf config-manager --set-enabled crb
 
+COPY scripts/fetch-ceph-source.sh /usr/local/bin/fetch-ceph-source.sh
 COPY scripts/build-rpms.sh /usr/local/bin/build-rpms.sh
 
 RUN CEPH_REF="${CEPH_REF}" \
     CEPH_VERSION="${CEPH_VERSION}" \
+    CEPH_GIT_URL="${CEPH_GIT_URL}" \
+    CEPH_GIT_REF="${CEPH_GIT_REF}" \
+    CEPH_GIT_SHA="${CEPH_GIT_SHA}" \
     DISTRO_TAG="el10" \
     BUILD_JOBS="${BUILD_JOBS}" \
     RPMBUILD_OPTS="${RPMBUILD_OPTS}" \

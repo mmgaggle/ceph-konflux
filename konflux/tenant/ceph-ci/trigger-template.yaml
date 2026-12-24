@@ -1,0 +1,88 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: ceph-ci-branch-build-template
+  namespace: ceph-tenant
+spec:
+  params:
+    - name: ceph-git-url
+      description: Upstream Ceph git repository URL (e.g. https://github.com/ceph/ceph-ci.git).
+      default: https://github.com/ceph/ceph-ci.git
+    - name: ceph-branch
+      description: Pushed git branch name (e.g. wip-rgw-fix).
+    - name: ceph-branch-slug
+      description: DNS/tag-safe branch slug.
+    - name: ceph-git-sha
+      description: Full 40-char git commit SHA from the push event.
+    - name: ceph-short-sha
+      description: Abbreviated 8-char commit SHA.
+    - name: ceph-target
+      description: Stage-1 target directory under packages/ (e.g. tentacle-rocky10, squid-c9s, tentacle-ubuntu2404).
+      default: tentacle-rocky10
+    - name: konflux-repo-url
+      description: Git URL hosting the ceph-konflux build Containerfiles and scripts.
+      default: https://github.com/mmgaggle/ceph-konflux.git
+    - name: konflux-repo-revision
+      description: Branch or commit of ceph-konflux to use for Containerfiles.
+      default: main
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: ceph-ci-$(tt.params.ceph-target)-$(tt.params.ceph-short-sha)-
+        namespace: ceph-tenant
+        annotations:
+          ceph.io/source-mode: git
+          ceph.io/git-url: $(tt.params.ceph-git-url)
+          ceph.io/git-branch: $(tt.params.ceph-branch)
+          ceph.io/git-sha: $(tt.params.ceph-git-sha)
+        labels:
+          appstudio.openshift.io/application: ceph-packages
+          appstudio.openshift.io/component: ceph-pkg-$(tt.params.ceph-target)
+          pipelines.appstudio.openshift.io/type: build
+          ceph.io/ci-ref: $(tt.params.ceph-branch-slug)-$(tt.params.ceph-short-sha)
+      spec:
+        timeouts:
+          pipeline: 6h0m0s
+        params:
+          - name: git-url
+            value: $(tt.params.konflux-repo-url)
+          - name: revision
+            value: $(tt.params.konflux-repo-revision)
+          - name: output-image
+            value: quay.io/redhat-user-workloads/ceph-tenant/ceph-pkg-$(tt.params.ceph-target):ci-$(tt.params.ceph-branch-slug)-$(tt.params.ceph-short-sha)
+          - name: path-context
+            value: packages
+          - name: dockerfile
+            value: $(tt.params.ceph-target)/Containerfile
+          - name: hermetic
+            value: "false"
+          - name: build-platforms
+            value:
+              - linux/x86_64
+              - linux/arm64
+          - name: build-image-index
+            value: "true"
+          - name: build-source-image
+            value: "false"
+          - name: buildah-format
+            value: oci
+          - name: skip-checks
+            value: "false"
+          - name: build-args
+            value:
+              - CEPH_REF=$(tt.params.ceph-branch)
+              - CEPH_GIT_URL=$(tt.params.ceph-git-url)
+              - CEPH_GIT_REF=$(tt.params.ceph-branch)
+              - CEPH_GIT_SHA=$(tt.params.ceph-git-sha)
+        pipelineRef:
+          resolver: bundles
+          params:
+            - name: name
+              value: docker-build-multi-platform-oci-ta
+            - name: bundle
+              value: quay.io/konflux-ci/tekton-catalog/pipeline-docker-build-multi-platform-oci-ta:devel@sha256:486d470b079af674094911da1372a426721413eb913ee488fc4804add0183196
+            - name: kind
+              value: pipeline
+        taskRunTemplate:
+          serviceAccountName: build-pipeline-ceph-pkg-$(tt.params.ceph-target)

@@ -1,0 +1,60 @@
+# ServiceAccount and RBAC for the Tekton Triggers EventListener receiving
+# read-only GitHub push webhooks from https://github.com/ceph/ceph-ci.
+#
+# Provision the webhook HMAC secret out-of-band before applying:
+#   kubectl create secret generic ceph-ci-webhook-secret \
+#     -n ceph-tenant \
+#     --from-literal=secretToken='<random-github-webhook-secret>'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ceph-ci-webhook-listener
+  namespace: ceph-tenant
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ceph-ci-webhook-listener
+  namespace: ceph-tenant
+rules:
+  - apiGroups: ["triggers.tekton.dev"]
+    resources:
+      - eventlisteners
+      - triggerbindings
+      - triggertemplates
+      - triggers
+      - interceptors
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps", "secrets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["tekton.dev"]
+    resources: ["pipelineruns", "pipelineresources", "taskruns"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ceph-ci-webhook-listener
+  namespace: ceph-tenant
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ceph-ci-webhook-listener
+subjects:
+  - kind: ServiceAccount
+    name: ceph-ci-webhook-listener
+    namespace: ceph-tenant
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ceph-ci-webhook-listener-clusterbindings
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tekton-triggers-eventlistener-clusterroles
+subjects:
+  - kind: ServiceAccount
+    name: ceph-ci-webhook-listener
+    namespace: ceph-tenant

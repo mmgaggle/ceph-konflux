@@ -9,6 +9,7 @@ APT_TARGETS := squid-ubuntu2204 tentacle-ubuntu2204 tentacle-ubuntu2404
 TF_DIRS := terraform/konflux-operator terraform/rgw-oidc
 
 .PHONY: help lockfiles lockfiles-rpm lockfiles-apt validate tf-fmt tf-validate switch-to-rgw-dry-run \
+        build-pkg-git \
         build-squid-c9s build-tentacle-c9s build-tentacle-rocky10 \
         build-squid-ubuntu2204 build-tentacle-ubuntu2204 build-tentacle-ubuntu2404 \
         build-rgw-publisher \
@@ -25,6 +26,7 @@ help:
 	@echo "  make tf-fmt                        Format all Terraform files under terraform/"
 	@echo "  make tf-validate                   Run terraform fmt -check, init -backend=false, and validate for all modules"
 	@echo "  make build-rgw-publisher           Build local Ceph RGW release-publisher tooling image"
+	@echo "  make build-pkg-git TARGET=tentacle-rocky10 CEPH_GIT_REF=wip-foo  Build Stage-1 packages from ceph-ci git branch"
 	@echo "  make switch-to-rgw-dry-run RGW_URL=https://rgw.example.com/ceph-packages/staging"
 	@echo "Local Stage-2 builds & smoke tests:"
 	@echo "  make build-<target>                Build local Stage-2 container image"
@@ -61,6 +63,22 @@ build-rgw-publisher:
 		-f konflux/managed/pipelines/Containerfile.rgw-publisher \
 		-t $(IMAGE_PREFIX)-rgw-publisher:local \
 		konflux/managed/pipelines
+
+# Build Stage-1 Ceph packages directly from a ceph/ceph-ci (or custom) git branch via ./make-dist.
+# Example: make build-pkg-git TARGET=tentacle-rocky10 CEPH_GIT_REF=wip-rgw-fix
+TARGET ?= tentacle-rocky10
+CEPH_GIT_URL ?= https://github.com/ceph/ceph-ci.git
+CEPH_GIT_REF ?= tentacle
+CEPH_GIT_SHA ?=
+build-pkg-git:
+	$(CONTAINER_ENGINE) build \
+		-f packages/$(TARGET)/Containerfile \
+		--build-arg CEPH_REF=$(CEPH_GIT_REF) \
+		--build-arg CEPH_GIT_URL=$(CEPH_GIT_URL) \
+		--build-arg CEPH_GIT_REF=$(CEPH_GIT_REF) \
+		--build-arg CEPH_GIT_SHA=$(CEPH_GIT_SHA) \
+		-t $(IMAGE_PREFIX)-pkg-$(TARGET):git \
+		packages
 
 # RPM local builds mount repos/ over /etc/yum.repos.d to mirror Hermeto's hermeto.repo.
 build-squid-c9s:

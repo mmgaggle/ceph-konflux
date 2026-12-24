@@ -1,0 +1,51 @@
+# Read-only GitHub webhook EventListener for pushes to https://github.com/ceph/ceph-ci.
+# Does not require adding any .tekton/ files or commits to ceph/ceph-ci.
+apiVersion: triggers.tekton.dev/v1beta1
+kind: EventListener
+metadata:
+  name: ceph-ci-webhook
+  namespace: ceph-tenant
+spec:
+  serviceAccountName: ceph-ci-webhook-listener
+  triggers:
+    # Default trigger: builds Tentacle Rocky 10 RPMs on wip-*, tentacle, or main pushes
+    # (and Squid CentOS Stream 9 RPMs on squid* branches). Duplicate this trigger entry
+    # with different ceph_target overrides (e.g. tentacle-ubuntu2404, tentacle-c9s,
+    # tentacle-ubuntu2204, squid-ubuntu2204) to fan out across additional targets.
+    - name: ceph-ci-push-packages
+      interceptors:
+        - ref:
+            name: github
+          params:
+            - name: secretRef
+              value:
+                secretName: ceph-ci-webhook-secret
+                secretKey: secretToken
+            - name: eventTypes
+              value: ["push"]
+        - ref:
+            name: cel
+          params:
+            - name: filter
+              value: >-
+                body.deleted == false &&
+                body.after != '0000000000000000000000000000000000000000' &&
+                body.ref.startsWith('refs/heads/') &&
+                (body.ref.startsWith('refs/heads/wip-') ||
+                 body.ref == 'refs/heads/tentacle' ||
+                 body.ref == 'refs/heads/squid' ||
+                 body.ref == 'refs/heads/main')
+            - name: overlays
+              value:
+                - key: branch_name
+                  expression: "body.ref.replace('refs/heads/', '')"
+                - key: branch_slug
+                  expression: "body.ref.replace('refs/heads/', '').lowerAscii().replace('/', '-').replace('_', '-').replace('.', '-').truncate(32)"
+                - key: short_sha
+                  expression: "body.after.truncate(8)"
+                - key: ceph_target
+                  expression: "body.ref.contains('squid') ? 'squid-c9s' : 'tentacle-rocky10'"
+      bindings:
+        - ref: ceph-ci-push-binding
+      template:
+        ref: ceph-ci-branch-build-template

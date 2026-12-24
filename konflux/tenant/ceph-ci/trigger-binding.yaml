@@ -1,0 +1,19 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerBinding
+metadata:
+  name: ceph-ci-push-binding
+  namespace: ceph-tenant
+spec:
+  params:
+    - name: ceph-git-url
+      value: $(body.repository.clone_url)
+    - name: ceph-git-sha
+      value: $(body.after)
+    - name: ceph-branch
+      value: $(extensions.branch_name)
+    - name: ceph-branch-slug
+      value: $(extensions.branch_slug)
+    - name: ceph-short-sha
+      value: $(extensions.short_sha)
+    - name: ceph-target
+      value: $(extensions.ceph_target)

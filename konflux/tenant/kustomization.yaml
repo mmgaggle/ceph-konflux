@@ -20,6 +20,7 @@ resources:
   - integration-test-scenario-packages-conforma.yaml
   - release-plan-packages-rgw-staging.yaml
   - release-plan-packages-rgw-production.yaml
+  - release-plan-packages-rgw-ci.yaml
   # Stage-2: Hermetic Ceph runtime container images -> Quay
   - application.yaml
   - component-squid-c9s.yaml

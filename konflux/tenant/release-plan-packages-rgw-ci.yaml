@@ -1,0 +1,15 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ReleasePlan
+metadata:
+  name: ceph-packages-rgw-ci
+  namespace: ceph-tenant
+  labels:
+    # Manual / explicitly triggered by ceph-ci branch builds so normal main
+    # Snapshots only auto-release to staging and do not double-publish to ci/.
+    release.appstudio.openshift.io/auto-release: "false"
+    release.appstudio.openshift.io/standing-attribution: "true"
+    release.appstudio.openshift.io/releasePlanAdmission: ceph-packages-rgw-ci-rpa
+spec:
+  application: ceph-packages
+  target: ceph-release-tenant
+  releaseGracePeriodDays: 7

@@ -148,6 +148,14 @@ spec:
         RGW_ENDPOINT="$(jq -r '.rgw.endpoint' "${DATA_FILE}")"
         RGW_BUCKET="$(jq -r '.rgw.bucket' "${DATA_FILE}")"
         RGW_PREFIX="$(jq -r '.rgw.prefix // ""' "${DATA_FILE}" | sed 's:^/::; s:/$::')"
+        RGW_SUB_PREFIX="$(jq -r '.rgw.subPrefix // ""' "${DATA_FILE}" | sed 's:^/*::; s:/*$::')"
+        if [[ -n "${RGW_SUB_PREFIX}" ]]; then
+          if [[ "${RGW_SUB_PREFIX}" == *".."* || ! "${RGW_SUB_PREFIX}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "ERROR: Invalid spec.data.rgw.subPrefix '${RGW_SUB_PREFIX}'" >&2
+            exit 1
+          fi
+          RGW_PREFIX="${RGW_PREFIX:+${RGW_PREFIX}/}${RGW_SUB_PREFIX}"
+        fi
         RGW_REGION="$(jq -r '.rgw.region // "default"' "${DATA_FILE}")"
         RGW_PUBLIC="$(jq -r '.rgw.publicRead // true' "${DATA_FILE}")"
         RGW_GPG_SIGN="$(jq -r '.rgw.gpgSign // false' "${DATA_FILE}")"

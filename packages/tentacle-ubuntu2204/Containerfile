@@ -6,6 +6,9 @@ FROM docker.io/library/ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e11
 
 ARG CEPH_REF="tentacle"
 ARG CEPH_VERSION="20.2.6"
+ARG CEPH_GIT_URL=""
+ARG CEPH_GIT_REF=""
+ARG CEPH_GIT_SHA=""
 ARG BUILD_JOBS=""
 ARG INCLUDE_DEBUG_PACKAGES="false"
 
@@ -15,6 +18,9 @@ RUN set -eu; \
     apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
+        wget \
+        git \
+        bzip2 \
         build-essential \
         debhelper \
         devscripts \
@@ -24,13 +30,19 @@ RUN set -eu; \
         lsb-release \
         perl \
         python3 \
+        python3-venv \
+        python3-pip \
         tar \
         gzip
 
+COPY scripts/fetch-ceph-source.sh /usr/local/bin/fetch-ceph-source.sh
 COPY scripts/build-debs.sh /usr/local/bin/build-debs.sh
 
 RUN CEPH_REF="${CEPH_REF}" \
     CEPH_VERSION="${CEPH_VERSION}" \
+    CEPH_GIT_URL="${CEPH_GIT_URL}" \
+    CEPH_GIT_REF="${CEPH_GIT_REF}" \
+    CEPH_GIT_SHA="${CEPH_GIT_SHA}" \
     UBUNTU_CODENAME="jammy" \
     BUILD_JOBS="${BUILD_JOBS}" \
     INCLUDE_DEBUG_PACKAGES="${INCLUDE_DEBUG_PACKAGES}" \

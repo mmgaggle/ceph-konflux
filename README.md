@@ -12,6 +12,7 @@ Two-stage **Konflux CI** (ADR-63) build, verification, and release configuration
 |---|---|
 | [Getting Started (Cluster / Production)](docs/getting-started.md) | Full onboarding: Konflux Operator, keyless Ceph RGW OIDC/STS, Quay + GPG secrets, applying manifests, switching Stage 2 to RGW, placeholder reference |
 | [Local Development with Kind](docs/local-dev-kind.md) | Spin up Konflux + Standalone PV-backed RGW + keyless OIDC/STS on a single machine using [examples/kind/](terraform/konflux-operator/examples/kind/), plus Minikube & MicroShift notes |
+| [Building from `ceph/ceph-ci` Branches](docs/ceph-ci-branches.md) | Dual-mode git (`./make-dist`) builds, read-only Tekton Triggers webhook overlay (`konflux/tenant/ceph-ci/`), and ephemeral `ci/<branch>/<sha>/` RGW publishing with 7-day auto-expiration |
 | [Architecture](docs/architecture.md) | Two-stage ADR-63 diagram, RPM/APT lockfile mechanics, `NudgeConfig`, OIDC STS trust model, Ceph RGW S3 compatibility details |
 | [Local Builds & Validation](docs/local-builds.md) | Workstation-only workflow (no cluster needed): `make validate`, `make tf-validate`, regenerating lockfiles, and building/smoke-testing all 6 Stage-2 images |
 | [Terraform Modules](terraform/README.md) | [terraform/konflux-operator](terraform/konflux-operator/README.md) & [terraform/rgw-oidc](terraform/rgw-oidc/README.md) module references |

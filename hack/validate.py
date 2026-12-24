@@ -156,6 +156,9 @@ def main() -> int:
                 errors.append(f"{pkg_cf.relative_to(ROOT)}: expected 'FROM scratch' ADR-63 artifact stage")
             if 'io.konflux.artifact.type="ceph-packages"' not in cf_text:
                 errors.append(f"{pkg_cf.relative_to(ROOT)}: missing io.konflux.artifact.type label")
+            for required_arg in ("ARG CEPH_GIT_URL", "ARG CEPH_GIT_REF", "ARG CEPH_GIT_SHA", "fetch-ceph-source.sh"):
+                if required_arg not in cf_text:
+                    errors.append(f"{pkg_cf.relative_to(ROOT)}: missing git-branch build support ({required_arg})")
 
         for suffix in ("pull-request", "push"):
             pr_path = ROOT / ".tekton" / f"ceph-pkg-{target}-{suffix}.yaml"
@@ -376,6 +379,15 @@ def main() -> int:
         rpa_name = doc["metadata"]["labels"].get("release.appstudio.openshift.io/releasePlanAdmission")
         if rpa_name not in rpas:
             errors.append(f"{rp_file.name}: referenced RPA '{rpa_name}' not found under konflux/managed/")
+        if rp_file.name == "release-plan-packages-rgw-ci.yaml":
+            if doc["metadata"]["labels"].get("release.appstudio.openshift.io/auto-release") != "false":
+                errors.append(f"{rp_file.name}: expected auto-release='false' to avoid double-publishing staging snapshots")
+
+    # Verify opt-in ceph-ci read-only Tekton Triggers overlay exists.
+    ceph_ci_dir = ROOT / "konflux/tenant/ceph-ci"
+    for fname in ("kustomization.yaml", "rbac.yaml", "trigger-binding.yaml", "trigger-template.yaml", "event-listener.yaml"):
+        if not (ceph_ci_dir / fname).exists():
+            errors.append(f"Missing ceph-ci webhook manifest: konflux/tenant/ceph-ci/{fname}")
 
     # Check bash syntax of the embedded scripts in integration tests and the RGW release task.
     for tekton_file in [
