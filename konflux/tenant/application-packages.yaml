@@ -1,0 +1,8 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: Application
+metadata:
+  name: ceph-packages
+  namespace: ceph-tenant
+spec:
+  displayName: Ceph Packages (Stage 1)
+  description: Stage-1 Ceph RPM and DEB package builds packaged as Konflux OCI artifacts (ADR-63) and released to Ceph RGW S3 object storage

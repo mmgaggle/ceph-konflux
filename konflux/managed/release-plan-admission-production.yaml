@@ -1,0 +1,77 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ReleasePlanAdmission
+metadata:
+  name: ceph-production-rpa
+  namespace: ceph-release-tenant
+  labels:
+    release.appstudio.openshift.io/block-releases: "false"
+spec:
+  applications:
+    - ceph
+  origin: ceph-tenant
+  policy: ceph-policy
+  data:
+    mapping:
+      defaults:
+        public: true
+        pushSourceContainer: true
+      components:
+        - name: ceph-squid-c9s
+          repositories:
+            - url: quay.io/ceph/ceph
+              tags:
+                - v19
+                - v19-c9s
+                - "v19-c9s-{{ timestamp }}"
+                - "v19-c9s-{{ git_short_sha }}"
+        - name: ceph-squid-ubuntu2204
+          repositories:
+            - url: quay.io/ceph/ceph
+              tags:
+                - v19-ubuntu2204
+                - "v19-ubuntu2204-{{ timestamp }}"
+                - "v19-ubuntu2204-{{ git_short_sha }}"
+        - name: ceph-tentacle-c9s
+          repositories:
+            - url: quay.io/ceph/ceph
+              tags:
+                - v20-c9s
+                - "v20-c9s-{{ timestamp }}"
+                - "v20-c9s-{{ git_short_sha }}"
+        - name: ceph-tentacle-rocky10
+          repositories:
+            - url: quay.io/ceph/ceph
+              tags:
+                - v20
+                - v20-rocky10
+                - "v20-rocky10-{{ timestamp }}"
+                - "v20-rocky10-{{ git_short_sha }}"
+        - name: ceph-tentacle-ubuntu2204
+          repositories:
+            - url: quay.io/ceph/ceph
+              tags:
+                - v20-ubuntu2204
+                - "v20-ubuntu2204-{{ timestamp }}"
+                - "v20-ubuntu2204-{{ git_short_sha }}"
+        - name: ceph-tentacle-ubuntu2404
+          repositories:
+            - url: quay.io/ceph/ceph
+              tags:
+                - v20-ubuntu2404
+                - "v20-ubuntu2404-{{ timestamp }}"
+                - "v20-ubuntu2404-{{ git_short_sha }}"
+  pipeline:
+    serviceAccountName: ceph-release-sa
+    maxRetries: 1
+    timeouts:
+      pipeline: 4h0m0s
+      tasks: 4h0m0s
+    pipelineRef:
+      resolver: git
+      params:
+        - name: url
+          value: https://github.com/konflux-ci/release-service-catalog.git
+        - name: revision
+          value: production
+        - name: pathInRepo
+          value: pipelines/managed/push-to-external-registry/push-to-external-registry.yaml

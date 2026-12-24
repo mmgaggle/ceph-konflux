@@ -1,0 +1,19 @@
+apiVersion: appstudio.redhat.com/v1beta2
+kind: IntegrationTestScenario
+metadata:
+  name: ceph-packages-verify
+  namespace: ceph-tenant
+spec:
+  application: ceph-packages
+  contexts:
+    - name: component
+      description: Verify Stage-1 multi-arch OCI package payload artifacts and manifest.json
+  resolverRef:
+    resolver: git
+    params:
+      - name: url
+        value: https://github.com/mmgaggle/ceph-konflux.git
+      - name: revision
+        value: main
+      - name: pathInRepo
+        value: .tekton/integration-tests/ceph-packages-verify.yaml

@@ -1,0 +1,75 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ReleasePlanAdmission
+metadata:
+  name: ceph-staging-rpa
+  namespace: ceph-release-tenant
+  labels:
+    release.appstudio.openshift.io/block-releases: "false"
+spec:
+  applications:
+    - ceph
+  origin: ceph-tenant
+  policy: ceph-policy
+  data:
+    mapping:
+      defaults:
+        public: true
+        pushSourceContainer: true
+      components:
+        - name: ceph-squid-c9s
+          repositories:
+            - url: quay.io/ceph/ceph-staging
+              tags:
+                - squid-c9s-latest
+                - "squid-c9s-{{ git_short_sha }}"
+                - "squid-c9s-{{ timestamp }}"
+        - name: ceph-squid-ubuntu2204
+          repositories:
+            - url: quay.io/ceph/ceph-staging
+              tags:
+                - squid-ubuntu2204-latest
+                - "squid-ubuntu2204-{{ git_short_sha }}"
+                - "squid-ubuntu2204-{{ timestamp }}"
+        - name: ceph-tentacle-c9s
+          repositories:
+            - url: quay.io/ceph/ceph-staging
+              tags:
+                - tentacle-c9s-latest
+                - "tentacle-c9s-{{ git_short_sha }}"
+                - "tentacle-c9s-{{ timestamp }}"
+        - name: ceph-tentacle-rocky10
+          repositories:
+            - url: quay.io/ceph/ceph-staging
+              tags:
+                - tentacle-rocky10-latest
+                - "tentacle-rocky10-{{ git_short_sha }}"
+                - "tentacle-rocky10-{{ timestamp }}"
+        - name: ceph-tentacle-ubuntu2204
+          repositories:
+            - url: quay.io/ceph/ceph-staging
+              tags:
+                - tentacle-ubuntu2204-latest
+                - "tentacle-ubuntu2204-{{ git_short_sha }}"
+                - "tentacle-ubuntu2204-{{ timestamp }}"
+        - name: ceph-tentacle-ubuntu2404
+          repositories:
+            - url: quay.io/ceph/ceph-staging
+              tags:
+                - tentacle-ubuntu2404-latest
+                - "tentacle-ubuntu2404-{{ git_short_sha }}"
+                - "tentacle-ubuntu2404-{{ timestamp }}"
+  pipeline:
+    serviceAccountName: ceph-release-sa
+    maxRetries: 1
+    timeouts:
+      pipeline: 4h0m0s
+      tasks: 4h0m0s
+    pipelineRef:
+      resolver: git
+      params:
+        - name: url
+          value: https://github.com/konflux-ci/release-service-catalog.git
+        - name: revision
+          value: production
+        - name: pathInRepo
+          value: pipelines/managed/push-to-external-registry/push-to-external-registry.yaml

@@ -1,0 +1,75 @@
+# rpm-lockfile-prototype input for Ceph Tentacle (v20) on Rocky Linux 10.
+# Regenerate tentacle-rocky10/rpms.lock.yaml with: make lockfiles-rpm
+#
+# Notes:
+# - Uses Rocky Linux 10 BaseOS/AppStream/CRB, EPEL 10, and CentOS Storage SIG EL10
+#   (all GPG-signed and SRPM-backed for Konflux source-container builds).
+# - python3-saml is omitted on EL10 (not packaged for EL10, matching upstream ceph/ceph).
+contentOrigin:
+  repofiles:
+    - ./repos/rocky10.repo
+    - ./repos/epel10.repo
+    - ./repos/ceph-tentacle.repo
+
+arches:
+  - x86_64
+  - aarch64
+
+context:
+  containerfile: Containerfile
+
+installWeakDeps: false
+zchunk: false
+
+packages:
+  # General
+  - ca-certificates
+  # Ceph core daemons & tools
+  - ceph-common
+  - ceph-exporter
+  - ceph-grafana-dashboards
+  - ceph-immutable-object-cache
+  - ceph-mds
+  - ceph-mgr
+  - ceph-mgr-cephadm
+  - ceph-mgr-dashboard
+  - ceph-mgr-diskprediction-local
+  - ceph-mgr-k8sevents
+  - ceph-mgr-rook
+  - ceph-mon
+  - ceph-node-proxy
+  - ceph-osd
+  - ceph-radosgw
+  - ceph-volume
+  - cephfs-mirror
+  - cephfs-top
+  - kmod
+  - libcephfs-daemon
+  - libradosstriper1
+  - lua-devel
+  - luarocks
+  - rbd-mirror
+  # Ceph recommends
+  - nvme-cli
+  - smartmontools
+  # NFS-Ganesha 7
+  - dbus-daemon
+  - nfs-ganesha
+  - nfs-ganesha-ceph
+  - nfs-ganesha-rados-grace
+  - nfs-ganesha-rados-urls
+  - nfs-ganesha-rgw
+  - rpcbind
+  - sssd-client
+  # Ceph-CSI, Rook, and storage utilities
+  - attr
+  - ceph-fuse
+  - e2fsprogs
+  - gcc
+  - gdisk
+  - hostname
+  - lvm2
+  - procps-ng
+  - rbd-nbd
+  - sg3_utils
+  - systemd-udev

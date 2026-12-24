@@ -1,0 +1,28 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: EnterpriseContractPolicy
+metadata:
+  name: ceph-packages-policy
+  namespace: ceph-release-tenant
+spec:
+  name: Ceph Stage-1 Package Artifact Policy
+  description: >-
+    Conforma policy for Stage-1 Ceph package OCI artifacts (ADR-63) prior to
+    publishing to Ceph RGW object storage. Enforces SLSA Level 3 provenance and
+    trusted Tekton bundles while excluding hermetic_task, source_image, and
+    rpm_repos (Stage-1 compiles Ceph from source with dnf builddep / mk-build-deps
+    and embeds SRPMs / .dsc sources directly inside the package OCI artifact).
+  publicKey: k8s://openshift-pipelines/public-key
+  sources:
+    - name: Ceph Package Release Policies
+      policy:
+        - oci::quay.io/conforma/release-policy:latest@sha256:36366e418d4fa734c2ef33ae8e79d0d7e179b3e57cc5b96683de83d814ca4e17
+      data:
+        - oci::quay.io/konflux-ci/tekton-catalog/data-acceptable-bundles:latest
+        - github.com/konflux-ci/konflux-operator-trusted-sources//data?ref=0cac5201ad682de912e6ce3424eef79ccb7688c0
+      config:
+        include:
+          - "@slsa3"
+        exclude:
+          - hermetic_task
+          - source_image
+          - rpm_repos

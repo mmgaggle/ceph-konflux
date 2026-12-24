@@ -1,0 +1,43 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ceph-tenant
+resources:
+  # Stage-1: Ceph source-to-package OCI artifacts (ADR-63) -> Ceph RGW S3
+  - application-packages.yaml
+  - component-pkg-squid-c9s.yaml
+  - component-pkg-squid-ubuntu2204.yaml
+  - component-pkg-tentacle-c9s.yaml
+  - component-pkg-tentacle-rocky10.yaml
+  - component-pkg-tentacle-ubuntu2204.yaml
+  - component-pkg-tentacle-ubuntu2404.yaml
+  - imagerepository-pkg-squid-c9s.yaml
+  - imagerepository-pkg-squid-ubuntu2204.yaml
+  - imagerepository-pkg-tentacle-c9s.yaml
+  - imagerepository-pkg-tentacle-rocky10.yaml
+  - imagerepository-pkg-tentacle-ubuntu2204.yaml
+  - imagerepository-pkg-tentacle-ubuntu2404.yaml
+  - integration-test-scenario-packages.yaml
+  - integration-test-scenario-packages-conforma.yaml
+  - release-plan-packages-rgw-staging.yaml
+  - release-plan-packages-rgw-production.yaml
+  # Stage-2: Hermetic Ceph runtime container images -> Quay
+  - application.yaml
+  - component-squid-c9s.yaml
+  - component-squid-ubuntu2204.yaml
+  - component-tentacle-c9s.yaml
+  - component-tentacle-rocky10.yaml
+  - component-tentacle-ubuntu2204.yaml
+  - component-tentacle-ubuntu2404.yaml
+  - imagerepository-squid-c9s.yaml
+  - imagerepository-squid-ubuntu2204.yaml
+  - imagerepository-tentacle-c9s.yaml
+  - imagerepository-tentacle-rocky10.yaml
+  - imagerepository-tentacle-ubuntu2204.yaml
+  - imagerepository-tentacle-ubuntu2404.yaml
+  - integration-test-scenario-smoke.yaml
+  - integration-test-scenario-conforma.yaml
+  - release-plan-staging.yaml
+  - release-plan-production.yaml
+  # Cross-stage wiring & release RBAC
+  - nudge-config.yaml
+  - release-rolebinding.yaml

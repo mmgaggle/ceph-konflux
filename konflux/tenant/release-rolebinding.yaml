@@ -1,0 +1,15 @@
+# Grants the managed release ServiceAccount permission to read Release,
+# ReleasePlan, and Snapshot resources in the developer tenant namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: release-pipeline-resource-role-binding-ceph
+  namespace: ceph-tenant
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: release-pipeline-resource-role
+subjects:
+  - kind: ServiceAccount
+    name: ceph-release-sa
+    namespace: ceph-release-tenant

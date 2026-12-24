@@ -1,0 +1,22 @@
+apiVersion: appstudio.redhat.com/v1beta2
+kind: IntegrationTestScenario
+metadata:
+  name: ceph-enterprise-contract
+  namespace: ceph-tenant
+spec:
+  application: ceph
+  contexts:
+    - name: application
+      description: Validate supply-chain attestations, SLSA provenance, and hermetic build compliance via Conforma
+  params:
+    - name: POLICY_CONFIGURATION
+      value: ceph-release-tenant/ceph-policy
+  resolverRef:
+    resolver: git
+    params:
+      - name: url
+        value: https://github.com/conforma/tekton-catalog.git
+      - name: revision
+        value: main
+      - name: pathInRepo
+        value: pipelines/enterprise-contract/0.1/enterprise-contract.yaml

@@ -1,0 +1,28 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: EnterpriseContractPolicy
+metadata:
+  name: ceph-policy
+  namespace: ceph-release-tenant
+spec:
+  name: Ceph Upstream Release Policy
+  description: >-
+    Conforma policy enforcing SLSA Level 3 provenance, trusted Tekton bundles,
+    hermetic builds, and source container generation for upstream Ceph container
+    images (CentOS Stream 9, Rocky Linux 10, and Ubuntu 22.04/24.04). Excludes
+    Red Hat CDN-only rpm_repos rules since upstream builds consume community RPM
+    and APT repositories.
+  publicKey: k8s://openshift-pipelines/public-key
+  sources:
+    - name: Ceph Release Policies
+      policy:
+        - oci::quay.io/conforma/release-policy:latest@sha256:36366e418d4fa734c2ef33ae8e79d0d7e179b3e57cc5b96683de83d814ca4e17
+      data:
+        - oci::quay.io/konflux-ci/tekton-catalog/data-acceptable-bundles:latest
+        - github.com/konflux-ci/konflux-operator-trusted-sources//data?ref=0cac5201ad682de912e6ce3424eef79ccb7688c0
+      config:
+        include:
+          - "@slsa3"
+          - hermetic_task
+          - source_image
+        exclude:
+          - rpm_repos

@@ -1,0 +1,14 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ImageRepository
+metadata:
+  name: ceph-squid-ubuntu2204
+  namespace: ceph-tenant
+  annotations:
+    image-controller.appstudio.redhat.com/update-component-image: "true"
+  labels:
+    appstudio.redhat.com/application: ceph
+    appstudio.redhat.com/component: ceph-squid-ubuntu2204
+spec:
+  image:
+    name: ceph-tenant/ceph-squid-ubuntu2204
+    visibility: public

@@ -1,0 +1,116 @@
+# Hermetic Konflux Containerfile for upstream Ceph Tentacle (v20) on Ubuntu 24.04 (Noble).
+# Base image is pinned by digest and kept up to date by Konflux MintMaker.
+FROM docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+
+ARG CEPH_REF="tentacle"
+ARG CEPH_RELEASE="20"
+ARG OSD_FLAVOR="default"
+
+LABEL org.opencontainers.image.title="Ceph Tentacle (Ubuntu 24.04)" \
+      org.opencontainers.image.description="Ceph Tentacle (v20) container image built hermetically with Konflux on Ubuntu 24.04 (Noble)" \
+      org.opencontainers.image.authors="Ceph Release Team <ceph-maintainers@ceph.io>" \
+      org.opencontainers.image.documentation="https://docs.ceph.com/" \
+      org.opencontainers.image.url="https://ceph.io/" \
+      org.opencontainers.image.licenses="LGPL-2.1-or-later AND GPL-2.0-only" \
+      ceph="True" \
+      CEPH_REF="${CEPH_REF}" \
+      CEPH_RELEASE="${CEPH_RELEASE}" \
+      OSD_FLAVOR="${OSD_FLAVOR}"
+
+# Strip docs/manpages/info files to keep image layers compact (equivalent to tsflags=nodocs).
+RUN set -eu; \
+    printf '%s\n' \
+        'path-exclude=/usr/share/doc/*' \
+        'path-include=/usr/share/doc/*/copyright' \
+        'path-exclude=/usr/share/man/*' \
+        'path-exclude=/usr/share/info/*' \
+        'path-exclude=/usr/share/groff/*' \
+        'path-exclude=/usr/share/linda/*' \
+        'path-exclude=/usr/share/lintian/*' \
+        > /etc/dpkg/dpkg.cfg.d/01_nodoc
+
+# Per-architecture manifest of prefetched .deb files resolved from apt.in.yaml
+# and downloaded hermetically by Konflux/Hermeto into /prefetch/output/deps/generic/.
+COPY debs-amd64.list debs-arm64.list /tmp/
+
+# Install Ceph Tentacle, NFS-Ganesha, Ceph-CSI/Rook helpers, and storage utilities offline.
+# Keep PACKAGES synchronized with tentacle-ubuntu2404/apt.in.yaml.
+RUN set -eu; \
+    ARCH="$(dpkg --print-architecture)"; \
+    PREFETCH_DIR="/prefetch/output/deps/generic"; \
+    LIST_FILE="/tmp/debs-${ARCH}.list"; \
+    test -d "${PREFETCH_DIR}"; \
+    test -s "${LIST_FILE}"; \
+    awk -v dir="${PREFETCH_DIR}" '{print dir "/" $0}' "${LIST_FILE}" > /tmp/debs-paths.list; \
+    DEBIAN_FRONTEND=noninteractive xargs -a /tmp/debs-paths.list \
+        apt-get install -y --no-install-recommends \
+            -o APT::Sandbox::User=root \
+            -o Acquire::Retries=0 \
+            -o Dpkg::Options::="--force-confdef" \
+            -o Dpkg::Options::="--force-confold"; \
+    mkdir -p /var/run/ganesha; \
+    # Disable LVM udev synchronization since containers cannot communicate with host udevd.
+    sed -i \
+        -e 's/udev_rules = 1/udev_rules = 0/' \
+        -e 's/udev_sync = 1/udev_sync = 0/' \
+        -e 's/obtain_device_list_from_udev = 1/obtain_device_list_from_udev = 0/' \
+        /etc/lvm/lvm.conf; \
+    grep -sqo "udev_sync = 0" /etc/lvm/lvm.conf; \
+    grep -sqo "udev_rules = 0" /etc/lvm/lvm.conf; \
+    grep -sqo "obtain_device_list_from_udev = 0" /etc/lvm/lvm.conf; \
+    PACKAGES=" \
+        ca-certificates \
+        ceph-common \
+        ceph-exporter \
+        ceph-grafana-dashboards \
+        ceph-immutable-object-cache \
+        ceph-mds \
+        ceph-mgr \
+        ceph-mgr-cephadm \
+        ceph-mgr-dashboard \
+        ceph-mgr-diskprediction-local \
+        ceph-mgr-k8sevents \
+        ceph-mgr-rook \
+        ceph-mon \
+        ceph-osd \
+        ceph-volume \
+        cephfs-mirror \
+        cephfs-top \
+        kmod \
+        libcephfs-daemon \
+        libradosstriper1 \
+        liblua5.4-dev \
+        luarocks \
+        radosgw \
+        rbd-mirror \
+        nvme-cli \
+        python3-onelogin-saml2 \
+        smartmontools \
+        dbus \
+        nfs-ganesha \
+        nfs-ganesha-ceph \
+        nfs-ganesha-rados-grace \
+        nfs-ganesha-rgw \
+        rpcbind \
+        libnss-sss \
+        attr \
+        ceph-fuse \
+        e2fsprogs \
+        gcc \
+        gdisk \
+        hostname \
+        lvm2 \
+        procps \
+        rbd-nbd \
+        sg3-utils \
+        udev \
+    "; \
+    dpkg-query -W -f='${Package} ${Version}\n' ${PACKAGES}; \
+    apt-get clean; \
+    rm -rf /var/cache/apt/archives/* /var/lib/apt/lists/* /tmp/debs-*.list
+
+ENV CEPH_IS_DEVEL="false" \
+    CEPH_REF="${CEPH_REF}" \
+    CEPH_VERSION="${CEPH_REF}" \
+    CEPH_OSD_FLAVOR="${OSD_FLAVOR}" \
+    FROM_IMAGE="docker.io/library/ubuntu:24.04"

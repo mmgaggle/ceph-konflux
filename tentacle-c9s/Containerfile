@@ -1,0 +1,115 @@
+# Hermetic Konflux Containerfile for upstream Ceph Tentacle (v20) on CentOS Stream 9.
+# Base image is pinned by digest and kept up to date by Konflux MintMaker.
+FROM quay.io/centos/centos:stream9@sha256:b33c02027732769fe042ef2c4b9ae7ba3f60bd9c04cc4bc0bae4ab99b25c9da9
+
+ARG CEPH_REF="tentacle"
+ARG CEPH_RELEASE="20"
+ARG OSD_FLAVOR="default"
+
+LABEL org.opencontainers.image.title="Ceph Tentacle" \
+      org.opencontainers.image.description="Ceph Tentacle (v20) container image built hermetically with Konflux on CentOS Stream 9" \
+      org.opencontainers.image.authors="Ceph Release Team <ceph-maintainers@ceph.io>" \
+      org.opencontainers.image.documentation="https://docs.ceph.com/" \
+      org.opencontainers.image.url="https://ceph.io/" \
+      org.opencontainers.image.licenses="LGPL-2.1-or-later AND GPL-2.0-only" \
+      ceph="True" \
+      CEPH_REF="${CEPH_REF}" \
+      CEPH_RELEASE="${CEPH_RELEASE}" \
+      OSD_FLAVOR="${OSD_FLAVOR}"
+
+# Import official public GPG keys so Hermeto's local hermeto.repo passes gpgcheck=1
+# completely offline during hermetic builds.
+COPY keys/RPM-GPG-KEY-CentOS-SIG-Storage keys/RPM-GPG-KEY-EPEL-9 /etc/pki/rpm-gpg/
+
+RUN set -eu && \
+    rpm --import \
+        /etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-SIG-Storage \
+        /etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-9 && \
+    if grep -q '^tsflags=' /etc/dnf/dnf.conf; then \
+        sed -i 's/^tsflags=.*/tsflags=nodocs/' /etc/dnf/dnf.conf; \
+    else \
+        echo 'tsflags=nodocs' >> /etc/dnf/dnf.conf; \
+    fi
+
+# Install Ceph Tentacle, NFS-Ganesha 6, Ceph-CSI/Rook helpers, and storage utilities.
+# All RPMs are prefetched hermetically from tentacle/rpms.lock.yaml by Konflux/Hermeto.
+# Keep this package list synchronized with tentacle/rpms.in.yaml.
+RUN set -eu && \
+    PACKAGES=" \
+        ca-certificates \
+        ceph-common \
+        ceph-exporter \
+        ceph-grafana-dashboards \
+        ceph-immutable-object-cache \
+        ceph-mds \
+        ceph-mgr \
+        ceph-mgr-cephadm \
+        ceph-mgr-dashboard \
+        ceph-mgr-diskprediction-local \
+        ceph-mgr-k8sevents \
+        ceph-mgr-rook \
+        ceph-mon \
+        ceph-node-proxy \
+        ceph-osd \
+        ceph-radosgw \
+        ceph-volume \
+        cephfs-mirror \
+        cephfs-top \
+        kmod \
+        libcephfs-daemon \
+        libradosstriper1 \
+        lua-devel \
+        luarocks \
+        rbd-mirror \
+        nvme-cli \
+        python3-saml \
+        smartmontools \
+        dbus-daemon \
+        nfs-ganesha \
+        nfs-ganesha-ceph \
+        nfs-ganesha-rados-grace \
+        nfs-ganesha-rados-urls \
+        nfs-ganesha-rgw \
+        rpcbind \
+        sssd-client \
+        attr \
+        ceph-fuse \
+        e2fsprogs \
+        gcc \
+        gdisk \
+        hostname \
+        lvm2 \
+        procps-ng \
+        rbd-nbd \
+        sg3_utils \
+        systemd-udev \
+    " && \
+    dnf install -y \
+        --setopt=install_weak_deps=False \
+        --setopt=skip_missing_names_on_install=False \
+        ${PACKAGES} && \
+    mkdir -p /var/run/ganesha && \
+    # Disable LVM udev synchronization since containers cannot communicate with host udevd.
+    sed -i \
+        -e 's/udev_rules = 1/udev_rules = 0/' \
+        -e 's/udev_sync = 1/udev_sync = 0/' \
+        -e 's/obtain_device_list_from_udev = 1/obtain_device_list_from_udev = 0/' \
+        /etc/lvm/lvm.conf && \
+    grep -sqo "udev_sync = 0" /etc/lvm/lvm.conf && \
+    grep -sqo "udev_rules = 0" /etc/lvm/lvm.conf && \
+    grep -sqo "obtain_device_list_from_udev = 0" /etc/lvm/lvm.conf && \
+    # Verify all requested packages are present, then clean DNF caches and unused SELinux data.
+    rpm -q ${PACKAGES} && \
+    dnf clean all && \
+    rm -rf \
+        /var/cache/dnf/* \
+        /var/lib/dnf/* \
+        /var/lib/rpm/__db* \
+        /etc/selinux \
+        /usr/share/selinux
+
+ENV CEPH_IS_DEVEL="false" \
+    CEPH_REF="${CEPH_REF}" \
+    CEPH_VERSION="${CEPH_REF}" \
+    CEPH_OSD_FLAVOR="${OSD_FLAVOR}" \
+    FROM_IMAGE="quay.io/centos/centos:stream9"

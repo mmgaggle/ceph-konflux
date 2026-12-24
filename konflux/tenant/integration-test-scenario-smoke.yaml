@@ -1,0 +1,19 @@
+apiVersion: appstudio.redhat.com/v1beta2
+kind: IntegrationTestScenario
+metadata:
+  name: ceph-smoke-test
+  namespace: ceph-tenant
+spec:
+  application: ceph
+  contexts:
+    - name: component
+      description: Run multi-arch manifest and binary smoke checks for each component Snapshot
+  resolverRef:
+    resolver: git
+    params:
+      - name: url
+        value: https://github.com/mmgaggle/ceph-konflux.git
+      - name: revision
+        value: main
+      - name: pathInRepo
+        value: .tekton/integration-tests/ceph-smoke-test.yaml

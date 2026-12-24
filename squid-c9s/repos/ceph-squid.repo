@@ -1,0 +1,31 @@
+# CentOS Storage SIG repositories for Ceph Squid (v19) and NFS-Ganesha 5.
+# All packages are GPG-signed with RPM-GPG-KEY-CentOS-SIG-Storage and have
+# matching SRPM repositories for Konflux source-container builds.
+
+[centos-ceph-squid]
+name=CentOS Stream 9 - Storage SIG - Ceph Squid
+baseurl=https://mirror.stream.centos.org/SIGs/9-stream/storage/$basearch/ceph-squid/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-SIG-Storage
+
+[centos-ceph-squid-source]
+name=CentOS Stream 9 - Storage SIG - Ceph Squid - Source
+baseurl=https://mirror.stream.centos.org/SIGs/9-stream/storage/source/ceph-squid/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-SIG-Storage
+
+[centos-nfs-ganesha-5]
+name=CentOS Stream 9 - Storage SIG - NFS-Ganesha 5
+baseurl=https://mirror.stream.centos.org/SIGs/9-stream/storage/$basearch/nfsganesha-5/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-SIG-Storage
+
+[centos-nfs-ganesha-5-source]
+name=CentOS Stream 9 - Storage SIG - NFS-Ganesha 5 - Source
+baseurl=https://mirror.stream.centos.org/SIGs/9-stream/storage/source/nfsganesha-5/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-CentOS-SIG-Storage

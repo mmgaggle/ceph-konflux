@@ -1,0 +1,8 @@
+# Hermeto generic lockfile for official Ceph Squid (19.2.8) source tarball.
+---
+metadata:
+  version: "1.0"
+artifacts:
+  - download_url: https://download.ceph.com/tarballs/ceph-19.2.8.tar.gz
+    checksum: sha256:615e2156c202de0173fea1e8392f9bd2c29e093998aec77bc8bc9cb0f71304bb
+    filename: ceph-19.2.8.tar.gz

@@ -1,0 +1,15 @@
+# EPEL 10 repositories (provides gdisk, luarocks, and Ceph Python dependencies).
+
+[epel]
+name=Extra Packages for Enterprise Linux 10 - $basearch
+baseurl=https://dl.fedoraproject.org/pub/epel/10/Everything/$basearch/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-10
+
+[epel-source]
+name=Extra Packages for Enterprise Linux 10 - $basearch - Source
+baseurl=https://dl.fedoraproject.org/pub/epel/10/Everything/source/tree/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-EPEL-10

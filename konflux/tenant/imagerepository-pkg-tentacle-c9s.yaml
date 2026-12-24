@@ -1,0 +1,14 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ImageRepository
+metadata:
+  name: ceph-pkg-tentacle-c9s
+  namespace: ceph-tenant
+  annotations:
+    image-controller.appstudio.redhat.com/update-component-image: "true"
+  labels:
+    appstudio.redhat.com/application: ceph-packages
+    appstudio.redhat.com/component: ceph-pkg-tentacle-c9s
+spec:
+  image:
+    name: ceph-tenant/ceph-pkg-tentacle-c9s
+    visibility: public

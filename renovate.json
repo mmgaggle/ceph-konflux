@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>konflux-ci/mintmaker-presets:refresh-rpm-lockfiles"
+  ],
+  "packageRules": [
+    {
+      "description": "Group Tekton bundle digest updates into a single PR",
+      "matchManagers": ["tekton"],
+      "groupName": "tekton-bundles"
+    },
+    {
+      "description": "Group CentOS Stream 9 base image digest updates across releases",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["quay.io/centos/centos"],
+      "groupName": "centos-stream9-base-image"
+    },
+    {
+      "description": "Group Rocky Linux 10 base image digest updates",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["quay.io/rockylinux/rockylinux"],
+      "groupName": "rocky-linux10-base-image"
+    },
+    {
+      "description": "Group Ubuntu base image digest updates (refresh artifacts.lock.yaml via make lockfiles-apt)",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["docker.io/library/ubuntu", "ubuntu"],
+      "groupName": "ubuntu-base-images"
+    }
+  ]
+}

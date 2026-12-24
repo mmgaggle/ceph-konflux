@@ -1,0 +1,60 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: ReleasePlanAdmission
+metadata:
+  name: ceph-packages-rgw-staging-rpa
+  namespace: ceph-release-tenant
+  labels:
+    release.appstudio.openshift.io/block-releases: "false"
+spec:
+  applications:
+    - ceph-packages
+  origin: ceph-tenant
+  policy: ceph-packages-policy
+  data:
+    rgw:
+      # Replace with your Ceph RGW S3 endpoint and bucket.
+      endpoint: https://rgw.example.com
+      bucket: ceph-packages
+      prefix: staging
+      region: default
+      publicRead: true
+      # Set gpgSign: true once the ceph-pkg-signing-key Secret is provisioned.
+      gpgSign: true
+    mapping:
+      components:
+        - name: ceph-pkg-squid-c9s
+          format: rpm
+          repoPath: rpm-squid/el9
+        - name: ceph-pkg-squid-ubuntu2204
+          format: deb
+          repoPath: debian-squid
+          codename: jammy
+        - name: ceph-pkg-tentacle-c9s
+          format: rpm
+          repoPath: rpm-tentacle/el9
+        - name: ceph-pkg-tentacle-rocky10
+          format: rpm
+          repoPath: rpm-tentacle/el10
+        - name: ceph-pkg-tentacle-ubuntu2204
+          format: deb
+          repoPath: debian-tentacle
+          codename: jammy
+        - name: ceph-pkg-tentacle-ubuntu2404
+          format: deb
+          repoPath: debian-tentacle
+          codename: noble
+  pipeline:
+    serviceAccountName: ceph-release-sa
+    maxRetries: 1
+    timeouts:
+      pipeline: 3h0m0s
+      tasks: 2h0m0s
+    pipelineRef:
+      resolver: git
+      params:
+        - name: url
+          value: https://github.com/mmgaggle/ceph-konflux.git
+        - name: revision
+          value: main
+        - name: pathInRepo
+          value: konflux/managed/pipelines/push-packages-to-rgw.yaml

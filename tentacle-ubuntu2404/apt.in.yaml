@@ -1,0 +1,61 @@
+# APT input specification for Ceph Tentacle (v20) on Ubuntu 24.04 (Noble).
+# Regenerate artifacts.lock.yaml and debs-*.list with: make lockfiles-apt
+base_image: docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+codename: noble
+ceph_repo: https://download.ceph.com/debian-tentacle
+ceph_key: keys/ceph-release.asc
+arches:
+  - amd64
+  - arm64
+
+packages:
+  # General
+  - ca-certificates
+  # Ceph core daemons & tools
+  - ceph-common
+  - ceph-exporter
+  - ceph-grafana-dashboards
+  - ceph-immutable-object-cache
+  - ceph-mds
+  - ceph-mgr
+  - ceph-mgr-cephadm
+  - ceph-mgr-dashboard
+  - ceph-mgr-diskprediction-local
+  - ceph-mgr-k8sevents
+  - ceph-mgr-rook
+  - ceph-mon
+  - ceph-osd
+  - ceph-volume
+  - cephfs-mirror
+  - cephfs-top
+  - kmod
+  - libcephfs-daemon
+  - libradosstriper1
+  - liblua5.4-dev
+  - luarocks
+  - radosgw
+  - rbd-mirror
+  # Ceph recommends
+  - nvme-cli
+  - python3-onelogin-saml2
+  - smartmontools
+  # NFS-Ganesha
+  - dbus
+  - nfs-ganesha
+  - nfs-ganesha-ceph
+  - nfs-ganesha-rados-grace
+  - nfs-ganesha-rgw
+  - rpcbind
+  - libnss-sss
+  # Ceph-CSI, Rook, and storage utilities
+  - attr
+  - ceph-fuse
+  - e2fsprogs
+  - gcc
+  - gdisk
+  - hostname
+  - lvm2
+  - procps
+  - rbd-nbd
+  - sg3-utils
+  - udev

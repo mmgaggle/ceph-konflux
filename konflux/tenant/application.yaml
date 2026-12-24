@@ -1,0 +1,8 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: Application
+metadata:
+  name: ceph
+  namespace: ceph-tenant
+spec:
+  displayName: Ceph Containers
+  description: Upstream Ceph Squid and Tentacle multi-arch container images (CentOS Stream 9, Rocky Linux 10, Ubuntu 22.04/24.04) built hermetically with Konflux

@@ -1,0 +1,127 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: ceph-packages-verify
+spec:
+  description: >-
+    Konflux integration test pipeline for Stage-1 Ceph package OCI artifacts
+    (ADR-63). Verifies multi-arch OCI manifest index (linux/amd64 + linux/arm64),
+    artifact labels, and non-empty RPM/DEB package payloads + manifest.json
+    before releasing packages to Ceph RGW object storage.
+  params:
+    - name: SNAPSHOT
+      type: string
+      description: JSON representation of the Konflux Application Snapshot under test.
+  tasks:
+    - name: verify-package-artifacts
+      params:
+        - name: SNAPSHOT
+          value: $(params.SNAPSHOT)
+      taskSpec:
+        params:
+          - name: SNAPSHOT
+            type: string
+        results:
+          - name: TEST_OUTPUT
+            description: Standardized Konflux integration test result JSON.
+        steps:
+          - name: inspect-and-verify
+            image: quay.io/konflux-ci/task-runner:1.8.1@sha256:b9ef0479b57a494368a12a02886c650314c9ac7391c6228f21065865aab71c9e
+            env:
+              - name: SNAPSHOT
+                value: $(params.SNAPSHOT)
+              - name: COMPONENT_LABEL
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.labels['appstudio.openshift.io/component']
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+
+              failures=0
+              successes=0
+              notes=()
+
+              if [[ -n "${COMPONENT_LABEL:-}" ]]; then
+                components=$(jq -c --arg name "${COMPONENT_LABEL}" '[.components[] | select(.name == $name)]' <<< "${SNAPSHOT}")
+              else
+                components=$(jq -c '.components' <<< "${SNAPSHOT}")
+              fi
+
+              count=$(jq 'length' <<< "${components}")
+              if (( count == 0 )); then
+                jq -nc --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                  '{result: "ERROR", timestamp: $ts, note: "No matching components in SNAPSHOT", successes: 0, failures: 1, warnings: 0}' \
+                  | tee "$(results.TEST_OUTPUT.path)"
+                exit 1
+              fi
+
+              for row in $(jq -r '.[] | @base64' <<< "${components}"); do
+                comp_name=$(base64 -d <<< "${row}" | jq -r '.name')
+                image=$(base64 -d <<< "${row}" | jq -r '.containerImage')
+                echo "=== Verifying package OCI artifact ${comp_name}: ${image} ==="
+
+                raw_manifest=$(skopeo inspect --raw "docker://${image}")
+                for arch in amd64 arm64; do
+                  if jq -e --arg a "${arch}" '.manifests[]? | select(.platform.os == "linux" and .platform.architecture == $a)' <<< "${raw_manifest}" >/dev/null; then
+                    echo "OK: ${comp_name} has linux/${arch} manifest"
+                    successes=$((successes + 1))
+                  else
+                    echo "FAIL: ${comp_name} missing linux/${arch} manifest" >&2
+                    failures=$((failures + 1))
+                    notes+=("${comp_name} missing linux/${arch}")
+                  fi
+                done
+
+                cfg=$(skopeo inspect --config "docker://${image}")
+                atype=$(jq -r '.config.Labels["io.konflux.artifact.type"] // ""' <<< "${cfg}")
+                pfmt=$(jq -r '.config.Labels.PACKAGE_FORMAT // ""' <<< "${cfg}")
+                if [[ "${atype}" == "ceph-packages" && ( "${pfmt}" == "rpm" || "${pfmt}" == "deb" ) ]]; then
+                  echo "OK: ${comp_name} labels verified (type=${atype}, format=${pfmt})"
+                  successes=$((successes + 1))
+                else
+                  echo "FAIL: ${comp_name} unexpected labels (type=${atype}, format=${pfmt})" >&2
+                  failures=$((failures + 1))
+                  notes+=("${comp_name} invalid artifact labels")
+                fi
+
+                # Extract manifest.json from the amd64 OCI layer to confirm non-empty payload.
+                workdir=$(mktemp -d)
+                skopeo copy --override-arch amd64 --override-os linux "docker://${image}" "dir:${workdir}/oci" >/dev/null
+                mkdir -p "${workdir}/root"
+                for layer in $(jq -r '.layers[].digest' "${workdir}/oci/manifest.json" | sed 's/^sha256://'); do
+                  tar -xf "${workdir}/oci/${layer}" -C "${workdir}/root" packages/manifest.json 2>/dev/null || true
+                done
+                if [[ -f "${workdir}/root/packages/manifest.json" ]]; then
+                  pkg_count=$(jq '(.rpms // .debs // []) | length' "${workdir}/root/packages/manifest.json")
+                  if (( pkg_count > 0 )); then
+                    echo "OK: ${comp_name} manifest.json reports ${pkg_count} built ${pfmt} packages"
+                    successes=$((successes + 1))
+                  else
+                    echo "FAIL: ${comp_name} manifest.json reports 0 packages" >&2
+                    failures=$((failures + 1))
+                    notes+=("${comp_name} empty package manifest")
+                  fi
+                else
+                  echo "FAIL: ${comp_name} missing /packages/manifest.json in OCI payload" >&2
+                  failures=$((failures + 1))
+                  notes+=("${comp_name} missing manifest.json")
+                fi
+                rm -rf "${workdir}"
+              done
+
+              result="SUCCESS"
+              if (( failures > 0 )); then
+                result="FAILURE"
+              fi
+              note_str=$(IFS='; '; echo "${notes[*]:-all Stage-1 package OCI artifacts verified}")
+              jq -nc \
+                --arg result "${result}" \
+                --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --arg note "${note_str}" \
+                --argjson successes "${successes}" \
+                --argjson failures "${failures}" \
+                '{result: $result, timestamp: $ts, note: $note, successes: $successes, failures: $failures, warnings: 0}' \
+                | tee "$(results.TEST_OUTPUT.path)"
+
+              [[ "${result}" == "SUCCESS" ]]

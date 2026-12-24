@@ -1,0 +1,191 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: ceph-smoke-test
+spec:
+  description: >-
+    Konflux integration test pipeline that validates the multi-arch OCI manifest
+    index (linux/amd64 and linux/arm64), image metadata labels, core Ceph and
+    NFS-Ganesha binaries, and container-safe LVM settings inside the built image.
+  params:
+    - name: SNAPSHOT
+      type: string
+      description: JSON representation of the Konflux Application Snapshot under test.
+  tasks:
+    - name: inspect-snapshot
+      params:
+        - name: SNAPSHOT
+          value: $(params.SNAPSHOT)
+      taskSpec:
+        params:
+          - name: SNAPSHOT
+            type: string
+        results:
+          - name: CONTAINER_IMAGE
+            description: Pullspec of the component container image selected for smoke testing.
+          - name: COMPONENT_NAME
+            description: Name of the component under test.
+          - name: TEST_OUTPUT
+            description: Standardized Konflux integration test result JSON.
+        steps:
+          - name: verify-multiarch-index
+            image: quay.io/konflux-ci/task-runner:1.8.1@sha256:b9ef0479b57a494368a12a02886c650314c9ac7391c6228f21065865aab71c9e
+            env:
+              - name: SNAPSHOT
+                value: $(params.SNAPSHOT)
+              - name: COMPONENT_LABEL
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.labels['appstudio.openshift.io/component']
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+
+              failures=0
+              successes=0
+              notes=()
+
+              if [[ -n "${COMPONENT_LABEL:-}" ]]; then
+                component_json=$(jq -c --arg name "${COMPONENT_LABEL}" '.components[] | select(.name == $name)' <<< "${SNAPSHOT}")
+              else
+                component_json=$(jq -c '.components[0]' <<< "${SNAPSHOT}")
+              fi
+
+              if [[ -z "${component_json}" ]]; then
+                echo "ERROR: Could not resolve component from SNAPSHOT" >&2
+                jq -nc --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                  '{result: "ERROR", timestamp: $ts, note: "Could not resolve component from SNAPSHOT", successes: 0, failures: 1, warnings: 0}' \
+                  > "$(results.TEST_OUTPUT.path)"
+                exit 1
+              fi
+
+              component_name=$(jq -r '.name' <<< "${component_json}")
+              container_image=$(jq -r '.containerImage' <<< "${component_json}")
+              printf '%s' "${component_name}" > "$(results.COMPONENT_NAME.path)"
+              printf '%s' "${container_image}" > "$(results.CONTAINER_IMAGE.path)"
+
+              echo "Inspecting multi-arch manifest index for ${component_name}: ${container_image}"
+              raw_manifest=$(skopeo inspect --raw "docker://${container_image}")
+
+              for arch in amd64 arm64; do
+                if jq -e --arg a "${arch}" '.manifests[]? | select(.platform.os == "linux" and .platform.architecture == $a)' <<< "${raw_manifest}" >/dev/null; then
+                  echo "OK: Found linux/${arch} manifest in image index"
+                  successes=$((successes + 1))
+                else
+                  echo "FAIL: Missing linux/${arch} manifest in image index" >&2
+                  failures=$((failures + 1))
+                  notes+=("missing linux/${arch}")
+                fi
+              done
+
+              config_json=$(skopeo inspect --config "docker://${container_image}")
+              ceph_label=$(jq -r '.config.Labels.ceph // ""' <<< "${config_json}")
+              ceph_ref=$(jq -r '.config.Labels.CEPH_REF // ""' <<< "${config_json}")
+              if [[ "${ceph_label}" == "True" && -n "${ceph_ref}" ]]; then
+                echo "OK: Verified image labels ceph=${ceph_label} CEPH_REF=${ceph_ref}"
+                successes=$((successes + 1))
+              else
+                echo "FAIL: Missing expected Ceph labels (ceph=${ceph_label}, CEPH_REF=${ceph_ref})" >&2
+                failures=$((failures + 1))
+                notes+=("missing ceph labels")
+              fi
+
+              result="SUCCESS"
+              if (( failures > 0 )); then
+                result="FAILURE"
+              fi
+              note_str=$(IFS='; '; echo "${notes[*]:-multi-arch manifest index and labels verified}")
+
+              jq -nc \
+                --arg result "${result}" \
+                --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --arg note "${note_str}" \
+                --argjson successes "${successes}" \
+                --argjson failures "${failures}" \
+                '{result: $result, timestamp: $ts, note: $note, successes: $successes, failures: $failures, warnings: 0}' \
+                | tee "$(results.TEST_OUTPUT.path)"
+
+              [[ "${result}" == "SUCCESS" ]]
+
+    - name: ceph-binary-smoke-test
+      runAfter:
+        - inspect-snapshot
+      params:
+        - name: CONTAINER_IMAGE
+          value: $(tasks.inspect-snapshot.results.CONTAINER_IMAGE)
+        - name: COMPONENT_NAME
+          value: $(tasks.inspect-snapshot.results.COMPONENT_NAME)
+      taskSpec:
+        params:
+          - name: CONTAINER_IMAGE
+            type: string
+          - name: COMPONENT_NAME
+            type: string
+        results:
+          - name: TEST_OUTPUT
+            description: Standardized Konflux integration test result JSON.
+        steps:
+          - name: run-smoke-checks
+            image: $(params.CONTAINER_IMAGE)
+            env:
+              - name: COMPONENT_NAME
+                value: $(params.COMPONENT_NAME)
+            script: |
+              #!/usr/bin/env bash
+              set -euo pipefail
+
+              failures=0
+              successes=0
+              notes=()
+
+              check_cmd() {
+                local desc="$1"
+                shift
+                if "$@" >/dev/null 2>&1; then
+                  echo "OK: ${desc}"
+                  successes=$((successes + 1))
+                else
+                  echo "FAIL: ${desc}" >&2
+                  failures=$((failures + 1))
+                  notes+=("${desc}")
+                fi
+              }
+
+              echo "=== Ceph version ==="
+              ceph --version
+              check_cmd "ceph --version" ceph --version
+              check_cmd "ceph-mon --version" ceph-mon --version
+              check_cmd "ceph-osd --version" ceph-osd --version
+              check_cmd "ceph-mgr --version" ceph-mgr --version
+              check_cmd "ceph-mds --version" ceph-mds --version
+              check_cmd "radosgw --version" radosgw --version
+              check_cmd "ceph-exporter --version" ceph-exporter --version
+              check_cmd "ceph-volume --help" ceph-volume --help
+              check_cmd "rbd --version" rbd --version
+              check_cmd "ceph-fuse --version" ceph-fuse --version
+              check_cmd "ganesha.nfsd -v" ganesha.nfsd -v
+              check_cmd "/var/run/ganesha exists" test -d /var/run/ganesha
+              check_cmd "lvm udev_sync=0" grep -sqo "udev_sync = 0" /etc/lvm/lvm.conf
+              check_cmd "lvm udev_rules=0" grep -sqo "udev_rules = 0" /etc/lvm/lvm.conf
+              check_cmd "lvm obtain_device_list_from_udev=0" grep -sqo "obtain_device_list_from_udev = 0" /etc/lvm/lvm.conf
+              check_cmd "CEPH_REF env set" test -n "${CEPH_REF:-}"
+
+              result="SUCCESS"
+              if (( failures > 0 )); then
+                result="FAILURE"
+              fi
+
+              python3 - "${result}" "${successes}" "${failures}" "${COMPONENT_NAME}" "$(IFS='; '; echo "${notes[*]:-all ceph container smoke checks passed}")" <<'PY' | tee "$(results.TEST_OUTPUT.path)"
+              import datetime, json, sys
+              result, successes, failures, comp, note = sys.argv[1:]
+              print(json.dumps({
+                  "result": result,
+                  "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "note": f"{comp}: {note}",
+                  "successes": int(successes),
+                  "failures": int(failures),
+                  "warnings": 0,
+              }))
+              PY
+
+              [[ "${result}" == "SUCCESS" ]]

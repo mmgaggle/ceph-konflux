@@ -1,0 +1,8 @@
+# Hermeto generic lockfile for official Ceph Tentacle (20.2.6) source tarball.
+---
+metadata:
+  version: "1.0"
+artifacts:
+  - download_url: https://download.ceph.com/tarballs/ceph-20.2.6.tar.gz
+    checksum: sha256:7b9877b759bb42e296c96d335af0ff60475b0508bf10c191f2be5f160eb3eae7
+    filename: ceph-20.2.6.tar.gz

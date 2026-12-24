@@ -1,0 +1,213 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: push-packages-to-rgw
+  annotations:
+    tekton.dev/pipelines.minVersion: "0.50.0"
+    tekton.dev/tags: release, ceph, rgw, s3
+spec:
+  description: >-
+    Konflux managed release pipeline (ADR-63 compliant) that verifies Stage-1
+    Ceph package OCI artifacts against Conforma (Enterprise Contract), extracts
+    the built RPM/SRPM and DEB packages for amd64 and arm64, optionally GPG-signs
+    them, generates YUM/DNF (createrepo_c) and APT (dpkg-scanpackages + Release)
+    metadata, and publishes the repositories atomically to Ceph RGW S3 object storage.
+  params:
+    - name: release
+      type: string
+      description: Namespaced name (namespace/name) of the Release CR initiating this pipeline.
+    - name: releasePlan
+      type: string
+      description: Namespaced name (namespace/name) of the ReleasePlan CR.
+    - name: releasePlanAdmission
+      type: string
+      description: Namespaced name (namespace/name) of the ReleasePlanAdmission CR.
+    - name: releaseServiceConfig
+      type: string
+      description: Namespaced name (namespace/name) of the ReleaseServiceConfig CR.
+    - name: snapshot
+      type: string
+      description: Namespaced name (namespace/name) of the Snapshot CR to release.
+    - name: enterpriseContractPolicy
+      type: string
+      description: JSON representation of the EnterpriseContractPolicy.
+    - name: enterpriseContractExtraRuleData
+      type: string
+      default: "pipeline_intention=release"
+      description: Extra rule data merged into Conforma policy evaluation.
+    - name: taskGitUrl
+      type: string
+      default: https://github.com/mmgaggle/ceph-konflux.git
+      description: Git repository URL containing this pipeline and its custom RGW task.
+    - name: taskGitRevision
+      type: string
+      default: main
+      description: Git revision of taskGitUrl to use.
+    - name: releaseCatalogGitUrl
+      type: string
+      default: https://github.com/konflux-ci/release-service-catalog.git
+      description: Upstream Konflux release-service-catalog URL for standard release tasks.
+    - name: releaseCatalogGitRevision
+      type: string
+      default: production
+      description: Git revision of releaseCatalogGitUrl.
+    - name: ociStorage
+      type: string
+      default: quay.io/konflux-ci/release-service-trusted-artifacts
+      description: OCI repository for Trusted Artifacts exchanged between release tasks.
+    - name: orasOptions
+      type: string
+      default: ""
+      description: Optional extra flags passed to oras for Trusted Artifacts.
+    - name: trustedArtifactsDebug
+      type: string
+      default: ""
+      description: Set non-empty to enable debug logging in Trusted Artifacts steps.
+    - name: dataDir
+      type: string
+      default: /var/workdir/release
+      description: Working directory inside release task pods.
+    - name: conformaPubKey
+      type: string
+      default: k8s://openshift-pipelines/public-key
+      description: Cosign public key used by Conforma to verify build attestations.
+    - name: rgwCredentialsSecret
+      type: string
+      default: ceph-rgw-s3-credentials
+      description: Kubernetes Secret in the managed namespace holding RGW S3 credentials.
+    - name: gpgSigningKeySecret
+      type: string
+      default: ceph-pkg-signing-key
+      description: Optional Kubernetes Secret holding the GPG private key for package/repo signing.
+  results:
+    - name: PUBLISHED_REPOS
+      description: JSON summary of Ceph RGW package repository URLs published by this release.
+      value: $(tasks.push-packages-to-rgw.results.PUBLISHED_REPOS)
+  tasks:
+    - name: verify-access-to-resources
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: $(params.releaseCatalogGitUrl)
+          - name: revision
+            value: $(params.releaseCatalogGitRevision)
+          - name: pathInRepo
+            value: tasks/managed/verify-access-to-resources/verify-access-to-resources.yaml
+      params:
+        - name: release
+          value: $(params.release)
+        - name: releasePlan
+          value: $(params.releasePlan)
+        - name: releasePlanAdmission
+          value: $(params.releasePlanAdmission)
+        - name: releaseServiceConfig
+          value: $(params.releaseServiceConfig)
+        - name: snapshot
+          value: $(params.snapshot)
+        - name: requireInternalServices
+          value: "false"
+
+    - name: collect-data
+      runAfter:
+        - verify-access-to-resources
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: $(params.releaseCatalogGitUrl)
+          - name: revision
+            value: $(params.releaseCatalogGitRevision)
+          - name: pathInRepo
+            value: tasks/managed/collect-data/collect-data.yaml
+      params:
+        - name: release
+          value: $(params.release)
+        - name: releasePlan
+          value: $(params.releasePlan)
+        - name: releasePlanAdmission
+          value: $(params.releasePlanAdmission)
+        - name: releaseServiceConfig
+          value: $(params.releaseServiceConfig)
+        - name: snapshot
+          value: $(params.snapshot)
+        - name: subdirectory
+          value: $(context.pipelineRun.uid)
+        - name: ociStorage
+          value: $(params.ociStorage)
+        - name: dataDir
+          value: $(params.dataDir)
+        - name: trustedArtifactsDebug
+          value: $(params.trustedArtifactsDebug)
+        - name: taskGitUrl
+          value: $(params.releaseCatalogGitUrl)
+        - name: taskGitRevision
+          value: $(params.releaseCatalogGitRevision)
+
+    - name: verify-conforma
+      runAfter:
+        - collect-data
+      timeout: 1h0m0s
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: https://github.com/conforma/tekton-catalog
+          - name: revision
+            value: ac10cbc6bb13e272cd303da023b5d9712b4844c8
+          - name: pathInRepo
+            value: tasks/verify-conforma-konflux-ta/0.1/verify-conforma-konflux-ta.yaml
+      params:
+        - name: SNAPSHOT_FILENAME
+          value: $(tasks.collect-data.results.snapshotSpec)
+        - name: SSL_CERT_DIR
+          value: /var/run/secrets/kubernetes.io/serviceaccount
+        - name: POLICY_CONFIGURATION
+          value: $(params.enterpriseContractPolicy)
+        - name: PUBLIC_KEY
+          value: $(params.conformaPubKey)
+        - name: STRICT
+          value: "true"
+        - name: IGNORE_REKOR
+          value: "true"
+        - name: EXTRA_RULE_DATA
+          value: $(params.enterpriseContractExtraRuleData)
+        - name: SOURCE_DATA_ARTIFACT
+          value: $(tasks.collect-data.results.sourceDataArtifact)
+        - name: TRUSTED_ARTIFACTS_DEBUG
+          value: $(params.trustedArtifactsDebug)
+
+    - name: push-packages-to-rgw
+      runAfter:
+        - verify-conforma
+      timeout: 2h0m0s
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: $(params.taskGitUrl)
+          - name: revision
+            value: $(params.taskGitRevision)
+          - name: pathInRepo
+            value: konflux/managed/pipelines/tasks/push-packages-to-rgw.yaml
+      params:
+        - name: snapshotPath
+          value: $(tasks.collect-data.results.snapshotSpec)
+        - name: dataPath
+          value: $(tasks.collect-data.results.data)
+        - name: dataDir
+          value: $(params.dataDir)
+        - name: sourceDataArtifact
+          value: $(tasks.collect-data.results.sourceDataArtifact)
+        - name: orasOptions
+          value: $(params.orasOptions)
+        - name: trustedArtifactsDebug
+          value: $(params.trustedArtifactsDebug)
+        - name: releaseCatalogGitUrl
+          value: $(params.releaseCatalogGitUrl)
+        - name: releaseCatalogGitRevision
+          value: $(params.releaseCatalogGitRevision)
+        - name: rgwCredentialsSecret
+          value: $(params.rgwCredentialsSecret)
+        - name: gpgSigningKeySecret
+          value: $(params.gpgSigningKeySecret)

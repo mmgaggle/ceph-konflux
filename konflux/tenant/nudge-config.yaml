@@ -1,0 +1,29 @@
+# Konflux Component Nudging (appstudio.redhat.com/v1beta2).
+# There is exactly one NudgeConfig per namespace, always named "nudge-config".
+#
+# When Stage-2 container builds reference Stage-1 package OCI artifacts by
+# digest (optional direct-OCI consumption mode), successful push builds of any
+# ceph-pkg-* component automatically open a PR updating the matching digest in
+# the downstream ceph-* container component.
+#
+# When Stage-2 consumes packages from Ceph RGW HTTP repos instead of direct OCI
+# artifacts, nudging is a no-op until a digest reference is present in Stage 2.
+apiVersion: appstudio.redhat.com/v1beta2
+kind: NudgeConfig
+metadata:
+  name: nudge-config
+  namespace: ceph-tenant
+spec:
+  nudges:
+    - from: ceph-pkg-squid-c9s
+      to: ceph-squid-c9s
+    - from: ceph-pkg-squid-ubuntu2204
+      to: ceph-squid-ubuntu2204
+    - from: ceph-pkg-tentacle-c9s
+      to: ceph-tentacle-c9s
+    - from: ceph-pkg-tentacle-rocky10
+      to: ceph-tentacle-rocky10
+    - from: ceph-pkg-tentacle-ubuntu2204
+      to: ceph-tentacle-ubuntu2204
+    - from: ceph-pkg-tentacle-ubuntu2404
+      to: ceph-tentacle-ubuntu2404

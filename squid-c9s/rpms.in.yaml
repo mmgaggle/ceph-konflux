@@ -1,0 +1,76 @@
+# rpm-lockfile-prototype input for Ceph Squid (v19) on CentOS Stream 9.
+# Regenerate squid/rpms.lock.yaml with: make lockfiles
+#
+# Notes:
+# - Deprecated iSCSI packages (ceph-iscsi, tcmu-runner from unsigned shaman/chacra
+#   repos) and python3-scikit-learn (expired personal COPR GPG key) are intentionally
+#   omitted so 100% of prefetched RPMs come from official, GPG-signed, SRPM-backed
+#   CentOS Stream 9, EPEL 9, and CentOS Storage SIG repositories.
+contentOrigin:
+  repofiles:
+    - ./repos/centos9.repo
+    - ./repos/epel9.repo
+    - ./repos/ceph-squid.repo
+
+arches:
+  - x86_64
+  - aarch64
+
+context:
+  containerfile: Containerfile
+
+installWeakDeps: false
+zchunk: false
+
+packages:
+  # General
+  - ca-certificates
+  # Ceph core daemons & tools
+  - ceph-common
+  - ceph-exporter
+  - ceph-grafana-dashboards
+  - ceph-immutable-object-cache
+  - ceph-mds
+  - ceph-mgr
+  - ceph-mgr-cephadm
+  - ceph-mgr-dashboard
+  - ceph-mgr-diskprediction-local
+  - ceph-mgr-k8sevents
+  - ceph-mgr-rook
+  - ceph-mon
+  - ceph-node-proxy
+  - ceph-osd
+  - ceph-radosgw
+  - ceph-volume
+  - cephfs-mirror
+  - cephfs-top
+  - kmod
+  - libradosstriper1
+  - lua-devel
+  - luarocks
+  - rbd-mirror
+  # Ceph recommends
+  - nvme-cli
+  - python3-saml
+  - smartmontools
+  # NFS-Ganesha 5
+  - dbus-daemon
+  - nfs-ganesha
+  - nfs-ganesha-ceph
+  - nfs-ganesha-rados-grace
+  - nfs-ganesha-rados-urls
+  - nfs-ganesha-rgw
+  - rpcbind
+  - sssd-client
+  # Ceph-CSI, Rook, and storage utilities
+  - attr
+  - ceph-fuse
+  - e2fsprogs
+  - gcc
+  - gdisk
+  - hostname
+  - lvm2
+  - procps-ng
+  - rbd-nbd
+  - sg3_utils
+  - systemd-udev

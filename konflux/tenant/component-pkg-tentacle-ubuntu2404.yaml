@@ -1,0 +1,18 @@
+apiVersion: appstudio.redhat.com/v1alpha1
+kind: Component
+metadata:
+  name: ceph-pkg-tentacle-ubuntu2404
+  namespace: ceph-tenant
+  annotations:
+    git-provider: github
+    git-provider-url: https://github.com
+    build.appstudio.openshift.io/pipeline: '{"name":"docker-build-multi-platform-oci-ta","bundle":"latest"}'
+spec:
+  application: ceph-packages
+  componentName: ceph-pkg-tentacle-ubuntu2404
+  source:
+    git:
+      url: https://github.com/mmgaggle/ceph-konflux.git
+      revision: main
+      context: packages
+      dockerfileUrl: tentacle-ubuntu2404/Containerfile

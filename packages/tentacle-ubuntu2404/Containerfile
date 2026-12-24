@@ -1,0 +1,54 @@
+# Stage-1 Konflux package builder: Ceph Tentacle (v20) DEBs on Ubuntu 24.04 (Noble).
+# Produces a non-runnable OCI package-payload artifact (ADR-63) containing ONLY
+# /packages/debs, /packages/source, Packages.gz, and manifest.json for downstream
+# release to Ceph RGW object storage.
+FROM docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS builder
+
+ARG CEPH_REF="tentacle"
+ARG CEPH_VERSION="20.2.6"
+ARG BUILD_JOBS=""
+ARG INCLUDE_DEBUG_PACKAGES="false"
+
+RUN set -eu; \
+    export DEBIAN_FRONTEND=noninteractive; \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        build-essential \
+        debhelper \
+        devscripts \
+        dpkg-dev \
+        equivs \
+        fakeroot \
+        lsb-release \
+        perl \
+        python3 \
+        tar \
+        gzip
+
+COPY scripts/build-debs.sh /usr/local/bin/build-debs.sh
+
+RUN CEPH_REF="${CEPH_REF}" \
+    CEPH_VERSION="${CEPH_VERSION}" \
+    UBUNTU_CODENAME="noble" \
+    BUILD_JOBS="${BUILD_JOBS}" \
+    INCLUDE_DEBUG_PACKAGES="${INCLUDE_DEBUG_PACKAGES}" \
+    /usr/local/bin/build-debs.sh
+
+FROM scratch
+
+ARG CEPH_REF="tentacle"
+ARG CEPH_VERSION="20.2.6"
+
+LABEL org.opencontainers.image.title="Ceph Tentacle DEB Package Artifact (Ubuntu 24.04)" \
+      org.opencontainers.image.description="Built Ceph Tentacle DEBs packaged as a Konflux OCI artifact (ADR-63)" \
+      org.opencontainers.image.authors="Ceph Release Team <ceph-maintainers@ceph.io>" \
+      io.konflux.artifact.type="ceph-packages" \
+      PACKAGE_FORMAT="deb" \
+      DISTRO="ubuntu2404" \
+      UBUNTU_CODENAME="noble" \
+      CEPH_REF="${CEPH_REF}" \
+      CEPH_VERSION="${CEPH_VERSION}"
+
+COPY --from=builder /packages /packages

@@ -1,0 +1,44 @@
+# Rocky Linux 10 base repositories (direct dl.rockylinux.org URLs for
+# deterministic rpm-lockfile-prototype resolution and SRPM prefetching).
+
+[baseos]
+name=Rocky Linux 10 - BaseOS
+baseurl=https://dl.rockylinux.org/pub/rocky/10/BaseOS/$basearch/os/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+
+[baseos-source]
+name=Rocky Linux 10 - BaseOS - Source
+baseurl=https://dl.rockylinux.org/pub/rocky/10/BaseOS/source/tree/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+
+[appstream]
+name=Rocky Linux 10 - AppStream
+baseurl=https://dl.rockylinux.org/pub/rocky/10/AppStream/$basearch/os/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+
+[appstream-source]
+name=Rocky Linux 10 - AppStream - Source
+baseurl=https://dl.rockylinux.org/pub/rocky/10/AppStream/source/tree/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+
+[crb]
+name=Rocky Linux 10 - CRB
+baseurl=https://dl.rockylinux.org/pub/rocky/10/CRB/$basearch/os/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10
+
+[crb-source]
+name=Rocky Linux 10 - CRB - Source
+baseurl=https://dl.rockylinux.org/pub/rocky/10/CRB/source/tree/
+gpgcheck=1
+enabled=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-Rocky-10

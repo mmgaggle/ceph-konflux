@@ -1,0 +1,47 @@
+# Stage-1 Konflux package builder: Ceph Tentacle (v20) RPMs on Rocky Linux 10.
+# Produces a non-runnable OCI package-payload artifact (ADR-63) containing ONLY
+# /packages/rpms, /packages/srpms, repodata, and manifest.json for downstream
+# release to Ceph RGW object storage.
+FROM quay.io/rockylinux/rockylinux:10@sha256:d24beedc58f79b9e0e9289fedaa4fcbcbe692b1438883a86f177fd7c51053ca8 AS builder
+
+ARG CEPH_REF="tentacle"
+ARG CEPH_VERSION="20.2.6"
+ARG BUILD_JOBS=""
+ARG RPMBUILD_OPTS="--without ceph_test_package --without selinux"
+
+RUN set -eu && \
+    dnf install -y --setopt=install_weak_deps=False \
+        dnf-plugins-core \
+        epel-release \
+        rpm-build \
+        createrepo_c \
+        bzip2 \
+        tar \
+        python3 \
+        curl && \
+    dnf config-manager --set-enabled crb
+
+COPY scripts/build-rpms.sh /usr/local/bin/build-rpms.sh
+
+RUN CEPH_REF="${CEPH_REF}" \
+    CEPH_VERSION="${CEPH_VERSION}" \
+    DISTRO_TAG="el10" \
+    BUILD_JOBS="${BUILD_JOBS}" \
+    RPMBUILD_OPTS="${RPMBUILD_OPTS}" \
+    /usr/local/bin/build-rpms.sh
+
+FROM scratch
+
+ARG CEPH_REF="tentacle"
+ARG CEPH_VERSION="20.2.6"
+
+LABEL org.opencontainers.image.title="Ceph Tentacle RPM Package Artifact (Rocky Linux 10)" \
+      org.opencontainers.image.description="Built Ceph Tentacle RPMs and SRPMs packaged as a Konflux OCI artifact (ADR-63)" \
+      org.opencontainers.image.authors="Ceph Release Team <ceph-maintainers@ceph.io>" \
+      io.konflux.artifact.type="ceph-packages" \
+      PACKAGE_FORMAT="rpm" \
+      DISTRO="rocky10" \
+      CEPH_REF="${CEPH_REF}" \
+      CEPH_VERSION="${CEPH_VERSION}"
+
+COPY --from=builder /packages /packages
