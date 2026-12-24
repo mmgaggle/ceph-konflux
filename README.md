@@ -2,9 +2,9 @@
 
 Two-stage **Konflux CI** (ADR-63) build, verification, and release configurations for upstream **Ceph Squid (v19)** and **Ceph Tentacle (v20)** across `linux/x86_64` and `linux/arm64`:
 
-- **Stage 1 (`ceph-packages`):** Compiles Ceph `.rpm`+`.src.rpm` and `.deb` packages from SHA-256 pinned source tarballs into `FROM scratch` **OCI package-payload artifacts**, verifies them with Conforma, and publishes signed YUM/APT repos atomically to **Ceph RGW S3** using **keyless Kubernetes OIDC STS** (`AssumeRoleWithWebIdentity` — zero static RGW secrets).
+- **Stage 1 (`ceph-packages`):** Compiles Ceph `.rpm`+`.src.rpm` and `.deb` packages from SHA-256 pinned source tarballs (or `ceph/ceph-ci` git branches) into `FROM scratch` **OCI package-payload artifacts**, verifies them with Conforma, signs packages & repo metadata keylessly with **HashiCorp Vault Transit** (ServiceAccount JWT auth), and publishes YUM/APT repos atomically to **Ceph RGW S3** using **keyless Kubernetes OIDC STS** (zero static RGW or GPG secrets).
 - **Stage 2 (`ceph`):** Builds 100% **hermetic** multi-arch Ceph runtime containers (consuming either upstream mirrors or your published Ceph RGW repos), runs smoke tests and SLSA L3 Conforma checks, and promotes images to Quay.
-- **Terraform (`terraform/`):** Provisions both the **Konflux Operator** (`v0.2.2`, prerequisites, optional PV-backed **Standalone RGW** for dev) and **Ceph RGW OIDC/STS federation** (+ 7-day `ci/` lifecycle expiration).
+- **Terraform (`terraform/`):** Provisions the **Konflux Operator** (`v0.2.2`, prerequisites, optional PV-backed **Standalone RGW** for dev), **Ceph RGW OIDC/STS federation** (+ 7-day `ci/` lifecycle), and **Vault Transit GPG signing** (JWT auth).
 
 ## Documentation
 
@@ -13,9 +13,11 @@ Two-stage **Konflux CI** (ADR-63) build, verification, and release configuration
 | [Getting Started (Cluster / Production)](docs/getting-started.md) | Full onboarding: Konflux Operator, keyless Ceph RGW OIDC/STS, Quay + GPG secrets, applying manifests, switching Stage 2 to RGW, placeholder reference |
 | [Local Development with Kind](docs/local-dev-kind.md) | Spin up Konflux + Standalone PV-backed RGW + keyless OIDC/STS on a single machine using [examples/kind/](terraform/konflux-operator/examples/kind/), plus Minikube & MicroShift notes |
 | [Building from `ceph/ceph-ci` Branches](docs/ceph-ci-branches.md) | Dual-mode git (`./make-dist`) builds, read-only Tekton Triggers webhook overlay (`konflux/tenant/ceph-ci/`), and ephemeral `ci/<branch>/<sha>/` RGW publishing with 7-day auto-expiration |
+| [Keyless Vault GPG Signing](docs/vault-gpg-signing.md) | Authenticate release pods to Vault via projected ServiceAccount JWTs and sign RPMs + APT `Release.gpg`/`InRelease` inside Vault `transit` (private key never leaves Vault) |
+| [Keyless SLSA Attestations](docs/keyless-slsa.md) | Switch Tekton Chains and Conforma from `signing-secrets` to Sigstore keyless Fulcio + Rekor + OIDC verification (`chains_signing_mode = "keyless"` + `konflux/managed/keyless-slsa/`) |
 | [Architecture](docs/architecture.md) | Two-stage ADR-63 diagram, RPM/APT lockfile mechanics, `NudgeConfig`, OIDC STS trust model, Ceph RGW S3 compatibility details |
 | [Local Builds & Validation](docs/local-builds.md) | Workstation-only workflow (no cluster needed): `make validate`, `make tf-validate`, regenerating lockfiles, and building/smoke-testing all 6 Stage-2 images |
-| [Terraform Modules](terraform/README.md) | [terraform/konflux-operator](terraform/konflux-operator/README.md) & [terraform/rgw-oidc](terraform/rgw-oidc/README.md) module references |
+| [Terraform Modules](terraform/README.md) | [terraform/konflux-operator](terraform/konflux-operator/README.md), [terraform/rgw-oidc](terraform/rgw-oidc/README.md), and [terraform/vault-gpg](terraform/vault-gpg/README.md) |
 
 ## Target Matrix
 
@@ -54,7 +56,8 @@ To deploy a full local Konflux + Standalone RGW (with keyless OIDC STS) cluster 
 │   └── managed/           # Managed release CRs, Conforma policies, keyless OIDC RGW release pipeline
 ├── terraform/
 │   ├── konflux-operator/  # Konflux Operator (v0.2.2) + prereqs + dev Standalone RGW + Kind example
-│   └── rgw-oidc/          # Ceph RGW IAM/STS OIDC federation + 7-day CI lifecycle
+│   ├── rgw-oidc/          # Ceph RGW IAM/STS OIDC federation + 7-day CI lifecycle
+│   └── vault-gpg/         # HashiCorp Vault JWT auth + Transit RSA-4096 OpenPGP signing
 ├── hack/                  # Validation, lockfile regeneration, and RGW repo switching scripts
 ├── renovate.json
 └── Makefile

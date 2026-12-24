@@ -70,7 +70,38 @@ spec:
     - name: conformaPubKey
       type: string
       default: k8s://openshift-pipelines/public-key
-      description: Cosign public key used by Conforma to verify build attestations.
+      description: >-
+        Cosign public key used by Conforma in traditional keypair mode (ignored
+        automatically when conformaCertIdentity / conformaCertOidcIssuer are set
+        for Sigstore keyless verification).
+    - name: conformaCertIdentity
+      type: string
+      default: ""
+      description: Expected Fulcio certificate SAN identity for Sigstore keyless verification (e.g. https://kubernetes.io/namespaces/tekton-pipelines/serviceaccounts/tekton-chains-controller).
+    - name: conformaCertIdentityRegexp
+      type: string
+      default: ""
+      description: Optional regexp matching the Fulcio certificate SAN identity for keyless verification.
+    - name: conformaCertOidcIssuer
+      type: string
+      default: ""
+      description: Expected OIDC issuer in the Fulcio signing certificate for keyless verification.
+    - name: conformaCertOidcIssuerRegexp
+      type: string
+      default: ""
+      description: Optional regexp matching the OIDC issuer in the Fulcio signing certificate.
+    - name: conformaRekorHost
+      type: string
+      default: ""
+      description: Rekor transparency log URL (e.g. https://rekor.sigstore.dev; used in keyless mode).
+    - name: conformaIgnoreRekor
+      type: string
+      default: "true"
+      description: Skip Rekor lookups in keypair mode (disregarded automatically by verify-conforma when keyless params are set).
+    - name: conformaTufMirror
+      type: string
+      default: ""
+      description: Optional custom TUF mirror URL for private Sigstore / RHTAS deployments.
     - name: rgwCredentialsSecret
       type: string
       default: ceph-rgw-s3-credentials
@@ -85,7 +116,15 @@ spec:
     - name: gpgSigningKeySecret
       type: string
       default: ceph-pkg-signing-key
-      description: Optional Kubernetes Secret holding the GPG private key for package/repo signing.
+      description: >-
+        Optional legacy fallback Kubernetes Secret holding a static GPG private
+        key (unused when spec.data.rgw.vault.address is set for keyless Vault
+        Transit signing).
+    - name: vaultCaConfigMap
+      type: string
+      default: ceph-vault-ca-bundle
+      description: >-
+        Optional ConfigMap (key ca-bundle.crt) for custom HashiCorp Vault TLS CAs.
   results:
     - name: PUBLISHED_REPOS
       description: JSON summary of Ceph RGW package repository URLs published by this release.
@@ -173,10 +212,22 @@ spec:
           value: $(params.enterpriseContractPolicy)
         - name: PUBLIC_KEY
           value: $(params.conformaPubKey)
+        - name: CERTIFICATE_IDENTITY
+          value: $(params.conformaCertIdentity)
+        - name: CERTIFICATE_IDENTITY_REGEXP
+          value: $(params.conformaCertIdentityRegexp)
+        - name: CERTIFICATE_OIDC_ISSUER
+          value: $(params.conformaCertOidcIssuer)
+        - name: CERTIFICATE_OIDC_ISSUER_REGEXP
+          value: $(params.conformaCertOidcIssuerRegexp)
+        - name: REKOR_HOST
+          value: $(params.conformaRekorHost)
+        - name: TUF_MIRROR
+          value: $(params.conformaTufMirror)
         - name: STRICT
           value: "true"
         - name: IGNORE_REKOR
-          value: "true"
+          value: $(params.conformaIgnoreRekor)
         - name: EXTRA_RULE_DATA
           value: $(params.enterpriseContractExtraRuleData)
         - name: SOURCE_DATA_ARTIFACT
@@ -220,3 +271,5 @@ spec:
           value: $(params.rgwCaConfigMap)
         - name: gpgSigningKeySecret
           value: $(params.gpgSigningKeySecret)
+        - name: vaultCaConfigMap
+          value: $(params.vaultCaConfigMap)

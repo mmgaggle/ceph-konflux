@@ -23,8 +23,17 @@ spec:
       roleArn: arn:aws:iam:::role/konflux-ceph-pkg-staging
       oidcAudience: ceph-rgw-sts
       sessionDurationSeconds: 3600
-      # Set gpgSign: true once the ceph-pkg-signing-key Secret is provisioned.
+      # Keyless GPG signing via HashiCorp Vault Transit (provisioned via terraform/vault-gpg).
+      # Private key never leaves Vault; omit vault block only if falling back to ceph-pkg-signing-key Secret.
       gpgSign: true
+      vault:
+        address: https://vault.example.com
+        authMount: jwt-konflux
+        role: konflux-ceph-gpg-staging
+        jwtAudience: vault
+        transitMount: transit-ceph-gpg
+        keyName: ceph-pkg-staging
+        keyUid: "Ceph Konflux Staging Signing Key <ceph-maintainers@ceph.io>"
     mapping:
       components:
         - name: ceph-pkg-squid-c9s

@@ -1,0 +1,13 @@
+# Replace static cosign publicKey with Sigstore keyless Fulcio/Rekor identity.
+# Update `issuer` to match your Konflux Kubernetes cluster's OIDC issuer URL
+# (and `subject` namespace to `openshift-pipelines` on OpenShift).
+- op: remove
+  path: /spec/publicKey
+- op: add
+  path: /spec/rekorUrl
+  value: https://rekor.sigstore.dev
+- op: add
+  path: /spec/identity
+  value:
+    subject: https://kubernetes.io/namespaces/tekton-pipelines/serviceaccounts/tekton-chains-controller
+    issuer: https://oidc.konflux.example.com

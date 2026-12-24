@@ -93,12 +93,16 @@ def main() -> int:
     except Exception as exc:
         errors.append(f"Invalid JSON in renovate.json: {exc}")
 
-    # 3. Validate Kustomize resource references.
+    # 3. Validate Kustomize resource and patch references.
     for kust in sorted(ROOT.glob("konflux/**/kustomization.yaml")):
         doc = load_yaml_docs(kust)[0]
         for res in doc.get("resources", []):
             if not (kust.parent / res).exists():
                 errors.append(f"{kust.relative_to(ROOT)} references missing resource: {res}")
+        for patch in doc.get("patches", []):
+            if isinstance(patch, dict) and patch.get("path"):
+                if not (kust.parent / patch["path"]).exists():
+                    errors.append(f"{kust.relative_to(ROOT)} references missing patch: {patch['path']}")
 
     # 4. Validate Stage-2 PipelineRuns (hermetic, prefetch-input JSON, multi-arch).
     for target in ALL_TARGETS:
@@ -316,23 +320,42 @@ def main() -> int:
             if src not in components or dst not in components:
                 errors.append(f"NudgeConfig references unknown component: {src} -> {dst}")
 
-    # Inspect RGW release task for projected OIDC serviceAccountToken & optional static secret.
+    # Inspect RGW release task for projected OIDC & Vault JWT volumes and optional static secrets.
     rgw_task_path = ROOT / "konflux/managed/pipelines/tasks/push-packages-to-rgw.yaml"
     rgw_task_doc = load_yaml_docs(rgw_task_path)[0]
     rgw_task_volumes = {v["name"]: v for v in rgw_task_doc["spec"].get("volumes", [])}
     task_oidc_audience = None
-    oidc_vol = rgw_task_volumes.get("rgw-oidc-token", {})
-    for src in oidc_vol.get("projected", {}).get("sources", []):
+    for src in rgw_task_volumes.get("rgw-oidc-token", {}).get("projected", {}).get("sources", []):
         if "serviceAccountToken" in src:
             task_oidc_audience = src["serviceAccountToken"].get("audience")
     if not task_oidc_audience:
         errors.append(
             f"{rgw_task_path.relative_to(ROOT)}: missing projected serviceAccountToken volume 'rgw-oidc-token'"
         )
+    task_vault_audience = None
+    for src in rgw_task_volumes.get("vault-jwt-token", {}).get("projected", {}).get("sources", []):
+        if "serviceAccountToken" in src:
+            task_vault_audience = src["serviceAccountToken"].get("audience")
+    if not task_vault_audience:
+        errors.append(
+            f"{rgw_task_path.relative_to(ROOT)}: missing projected serviceAccountToken volume 'vault-jwt-token'"
+        )
     if not rgw_task_volumes.get("rgw-credentials", {}).get("secret", {}).get("optional", False):
         errors.append(
             f"{rgw_task_path.relative_to(ROOT)}: volume 'rgw-credentials' must set optional: true for keyless OIDC STS"
         )
+    if not rgw_task_volumes.get("gpg-signing-key", {}).get("secret", {}).get("optional", False):
+        errors.append(
+            f"{rgw_task_path.relative_to(ROOT)}: volume 'gpg-signing-key' must set optional: true for keyless Vault signing"
+        )
+    vault_signer = ROOT / "konflux/managed/pipelines/vault-gpg-sign.py"
+    if not vault_signer.exists():
+        errors.append("Missing konflux/managed/pipelines/vault-gpg-sign.py")
+    else:
+        try:
+            compile(vault_signer.read_text(encoding="utf-8"), str(vault_signer), "exec")
+        except SyntaxError as exc:
+            errors.append(f"Python syntax error in {vault_signer.relative_to(ROOT)}: {exc}")
 
     # Validate EnterpriseContractPolicies, ReleasePlanAdmissions, and ReleasePlans.
     policies = {
@@ -365,6 +388,17 @@ def main() -> int:
                         f"{rpa_file.name}: spec.data.rgw.oidcAudience ({rpa_aud}) != "
                         f"push-packages-to-rgw volume audience ({task_oidc_audience})"
                     )
+            vault_cfg = rgw_cfg.get("vault") or {}
+            if vault_cfg.get("address"):
+                for vreq in ("role", "keyName"):
+                    if not vault_cfg.get(vreq):
+                        errors.append(f"{rpa_file.name}: missing spec.data.rgw.vault.{vreq}")
+                vault_aud = vault_cfg.get("jwtAudience")
+                if vault_aud and task_vault_audience and vault_aud != task_vault_audience:
+                    errors.append(
+                        f"{rpa_file.name}: spec.data.rgw.vault.jwtAudience ({vault_aud}) != "
+                        f"push-packages-to-rgw volume audience ({task_vault_audience})"
+                    )
             # Verify local pipeline pathInRepo exists.
             ref_params = {p["name"]: p["value"] for p in doc["spec"]["pipeline"]["pipelineRef"].get("params", [])}
             path_in_repo = ref_params.get("pathInRepo", "")
@@ -383,11 +417,31 @@ def main() -> int:
             if doc["metadata"]["labels"].get("release.appstudio.openshift.io/auto-release") != "false":
                 errors.append(f"{rp_file.name}: expected auto-release='false' to avoid double-publishing staging snapshots")
 
-    # Verify opt-in ceph-ci read-only Tekton Triggers overlay exists.
+    # Verify opt-in ceph-ci read-only Tekton Triggers overlay and keyless-slsa overlay exist.
     ceph_ci_dir = ROOT / "konflux/tenant/ceph-ci"
     for fname in ("kustomization.yaml", "rbac.yaml", "trigger-binding.yaml", "trigger-template.yaml", "event-listener.yaml"):
         if not (ceph_ci_dir / fname).exists():
             errors.append(f"Missing ceph-ci webhook manifest: konflux/tenant/ceph-ci/{fname}")
+
+    keyless_dir = ROOT / "konflux/managed/keyless-slsa"
+    for fname in ("kustomization.yaml", "patch-keyless-policy.yaml"):
+        if not (keyless_dir / fname).exists():
+            errors.append(f"Missing keyless-slsa overlay file: konflux/managed/keyless-slsa/{fname}")
+
+    rgw_pipe_doc = load_yaml_docs(ROOT / "konflux/managed/pipelines/push-packages-to-rgw.yaml")[0]
+    conforma_task = next(
+        (t for t in rgw_pipe_doc["spec"].get("tasks", []) if t.get("name") == "verify-conforma"),
+        None,
+    )
+    if not conforma_task:
+        errors.append("konflux/managed/pipelines/push-packages-to-rgw.yaml: missing verify-conforma task")
+    else:
+        cp_names = {p["name"] for p in conforma_task.get("params", [])}
+        for req_p in ("CERTIFICATE_IDENTITY", "CERTIFICATE_OIDC_ISSUER", "REKOR_HOST", "TUF_MIRROR"):
+            if req_p not in cp_names:
+                errors.append(
+                    f"konflux/managed/pipelines/push-packages-to-rgw.yaml: verify-conforma missing keyless param {req_p}"
+                )
 
     # Check bash syntax of the embedded scripts in integration tests and the RGW release task.
     for tekton_file in [
@@ -420,6 +474,13 @@ def main() -> int:
             "terraform.tfvars.example",
         ),
         "terraform/rgw-oidc": (
+            "versions.tf",
+            "variables.tf",
+            "main.tf",
+            "outputs.tf",
+            "terraform.tfvars.example",
+        ),
+        "terraform/vault-gpg": (
             "versions.tf",
             "variables.tf",
             "main.tf",

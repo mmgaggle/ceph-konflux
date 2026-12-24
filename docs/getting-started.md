@@ -69,9 +69,22 @@ terraform init && terraform apply
 
 *(On self-hosted Kubernetes clusters where Ceph RGW needs unauthenticated access to `/.well-known/openid-configuration` and `/openid/v1/jwks`, set `enable_oidc_discovery_rbac = true` in `terraform/konflux-operator` or apply [k8s-oidc-discovery-rbac.yaml](../terraform/rgw-oidc/k8s-oidc-discovery-rbac.yaml).)*
 
-## 4. Provision Registry & GPG Secrets, Then Apply Konflux Manifests
+## 4. Configure Keyless Vault GPG Signing (Optional — Eliminates Static GPG Secrets)
 
-Create the remaining secrets in `ceph-release-tenant` — **no static `ceph-rgw-s3-credentials` Secret is required** when using OIDC STS (see [serviceaccount.yaml](../konflux/managed/serviceaccount.yaml) for optional private CA ConfigMap and GPG passphrase flags):
+To let HashiCorp Vault (or OpenBao) sign RPMs and APT `Release.gpg`/`InRelease` metadata inside its built-in `transit` engine using projected Kubernetes ServiceAccount JWTs (so private GPG keys never leave Vault and never live in Kubernetes Secrets), apply [terraform/vault-gpg](../terraform/vault-gpg/README.md) — see [Keyless Vault GPG Signing](vault-gpg-signing.md) for details:
+
+```bash
+cd ../vault-gpg
+cp terraform.tfvars.example terraform.tfvars
+# Set vault_address and konflux_oidc_issuer_url = "$OIDC_ISSUER"
+
+export VAULT_TOKEN='<vault-admin-token>'
+terraform init && terraform apply
+```
+
+## 5. Provision Quay Registry Secret & Apply Konflux Manifests
+
+With both Ceph RGW OIDC STS and Vault Transit GPG signing enabled, the **only** Kubernetes Secret needed in `ceph-release-tenant` is the Quay push secret (see [serviceaccount.yaml](../konflux/managed/serviceaccount.yaml) for optional private CA ConfigMaps or legacy static-key fallbacks):
 
 ```bash
 # Quay push secret for Stage-2 container releases
@@ -80,23 +93,21 @@ kubectl create secret docker-registry ceph-quay-push-secret \
   --docker-server=quay.io \
   --docker-username='<robot-username>' \
   --docker-password='<robot-token>'
-
-# GPG signing key for RPMs and APT Release/InRelease metadata (when rgw.gpgSign: true)
-kubectl create secret generic ceph-pkg-signing-key \
-  -n ceph-release-tenant \
-  --from-file=gpg.key=./ceph-release-private.asc \
-  --from-literal=gpg.key_id='<gpg-fingerprint>'
 ```
 
-Before applying, update the placeholders below (especially `spec.data.rgw.endpoint` in the Stage-1 RPAs and your unified publisher image digest from `make build-rgw-publisher`), then apply:
+Before applying, update the placeholders below (especially `spec.data.rgw.endpoint`, `spec.data.rgw.vault.address`, and your unified publisher image digest from `make build-rgw-publisher`), then apply:
 
 ```bash
 cd ../..
+# Standard cluster cosign keypair mode:
 kubectl apply -k konflux/managed
+# Or, if you enabled chains_signing_mode = "keyless" (Sigstore Fulcio + Rekor; see docs/keyless-slsa.md):
+# kubectl apply -k konflux/managed/keyless-slsa
+
 kubectl apply -k konflux/tenant
 ```
 
-## 5. Switch Stage 2 to Your Published Ceph RGW Repositories
+## 6. Switch Stage 2 to Your Published Ceph RGW Repositories
 
 Once Stage 1 has published signed packages and `keys/release.asc` to your RGW bucket, point Stage-2 repo configs and hermetic lockfiles at your RGW URL:
 

@@ -54,7 +54,15 @@ spec:
     - name: gpgSigningKeySecret
       type: string
       default: ceph-pkg-signing-key
-      description: Optional Secret with keys gpg.key (optional gpg.passphrase, gpg.key_id).
+      description: >-
+        Optional legacy fallback Secret with static gpg.key (unused when
+        spec.data.rgw.vault.address is set for keyless Vault Transit signing).
+    - name: vaultCaConfigMap
+      type: string
+      default: ceph-vault-ca-bundle
+      description: >-
+        Optional ConfigMap with key ca-bundle.crt for verifying a private
+        HashiCorp Vault TLS CA (ignored if the ConfigMap does not exist).
   results:
     - name: PUBLISHED_REPOS
       description: JSON array of published Ceph RGW repository descriptors.
@@ -70,9 +78,22 @@ spec:
               audience: ceph-rgw-sts
               expirationSeconds: 3600
               path: token
+    - name: vault-jwt-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              # Must match var.vault_jwt_audience in terraform/vault-gpg/variables.tf
+              # and spec.data.rgw.vault.jwtAudience in the ReleasePlanAdmission.
+              audience: vault
+              expirationSeconds: 3600
+              path: token
     - name: rgw-ca-bundle
       configMap:
         name: $(params.rgwCaConfigMap)
+        optional: true
+    - name: vault-ca-bundle
+      configMap:
+        name: $(params.vaultCaConfigMap)
         optional: true
     - name: rgw-credentials
       secret:
@@ -111,8 +132,14 @@ spec:
         - name: rgw-oidc-token
           mountPath: /var/run/secrets/rgw-oidc
           readOnly: true
+        - name: vault-jwt-token
+          mountPath: /var/run/secrets/vault-jwt
+          readOnly: true
         - name: rgw-ca-bundle
           mountPath: /var/secrets/rgw-ca
+          readOnly: true
+        - name: vault-ca-bundle
+          mountPath: /var/secrets/vault-ca
           readOnly: true
         - name: rgw-credentials
           mountPath: /var/secrets/rgw
@@ -214,27 +241,72 @@ spec:
           S3_SYNC_EXTRA+=(--acl public-read)
         fi
 
-        # Optional GPG key setup for RPM signing and APT Release/InRelease signing.
+        # Optional GPG signing setup for RPMs and APT Release/InRelease metadata:
+        #   1. Preferred (keyless): authenticate to HashiCorp Vault via projected
+        #      Kubernetes ServiceAccount JWT and sign inside Vault's transit engine
+        #      (private key never leaves Vault; requires vault-gpg-sign in image).
+        #   2. Legacy fallback: local gpg private key from ceph-pkg-signing-key Secret.
+        GPG_SIGN_MODE=""
         GPG_KEY_ID=""
         GPG_PASSPHRASE_FILE=""
+        RGW_VAULT_ADDR="$(jq -r '.rgw.vault.address // ""' "${DATA_FILE}")"
         if [[ "${RGW_GPG_SIGN}" == "true" ]]; then
-          if [[ ! -f /var/secrets/gpg/gpg.key ]]; then
-            echo "ERROR: rgw.gpgSign=true but /var/secrets/gpg/gpg.key is missing" >&2
+          if [[ -n "${RGW_VAULT_ADDR}" ]]; then
+            GPG_SIGN_MODE="vault"
+            VAULT_JWT_FILE="/var/run/secrets/vault-jwt/token"
+            if [[ ! -s "${VAULT_JWT_FILE}" ]]; then
+              echo "ERROR: rgw.vault.address is set (${RGW_VAULT_ADDR}) but ${VAULT_JWT_FILE} is missing or empty" >&2
+              exit 1
+            fi
+            if ! command -v vault-gpg-sign >/dev/null 2>&1; then
+              echo "ERROR: vault-gpg-sign not found in PATH (use Containerfile.rgw-publisher image)" >&2
+              exit 1
+            fi
+            export VAULT_ADDR="${RGW_VAULT_ADDR}"
+            RGW_VAULT_AUTH_MOUNT="$(jq -r '.rgw.vault.authMount // "jwt-konflux"' "${DATA_FILE}")"
+            RGW_VAULT_ROLE="$(jq -er '.rgw.vault.role' "${DATA_FILE}")"
+            export VAULT_TRANSIT_MOUNT="$(jq -r '.rgw.vault.transitMount // "transit-ceph-gpg"' "${DATA_FILE}")"
+            export VAULT_TRANSIT_KEY="$(jq -er '.rgw.vault.keyName' "${DATA_FILE}")"
+            export VAULT_KEY_UID="$(jq -r '.rgw.vault.keyUid // "Ceph Konflux Release Signing Key <ceph-maintainers@ceph.io>"' "${DATA_FILE}")"
+            RGW_VAULT_NAMESPACE="$(jq -r '.rgw.vault.namespace // ""' "${DATA_FILE}")"
+            if [[ -n "${RGW_VAULT_NAMESPACE}" ]]; then
+              export VAULT_NAMESPACE="${RGW_VAULT_NAMESPACE}"
+            fi
+            if [[ -f /var/secrets/vault-ca/ca-bundle.crt ]]; then
+              export VAULT_CACERT="/var/secrets/vault-ca/ca-bundle.crt"
+            fi
+
+            echo "Authenticating to Vault (${VAULT_ADDR}, auth/${RGW_VAULT_AUTH_MOUNT}, role=${RGW_VAULT_ROLE}) via ServiceAccount JWT..."
+            export VAULT_TOKEN="$(vault-gpg-sign login \
+              --auth-mount "${RGW_VAULT_AUTH_MOUNT}" \
+              --role "${RGW_VAULT_ROLE}" \
+              --jwt-file "${VAULT_JWT_FILE}")"
+            GPG_KEY_ID="$(vault-gpg-sign export-pubkey \
+              --output "${STAGE_ROOT}/release.asc" \
+              --uid "${VAULT_KEY_UID}" \
+              --print-fingerprint)"
+            echo "Loaded Vault Transit OpenPGP key ${VAULT_TRANSIT_KEY} (fingerprint=${GPG_KEY_ID})"
+          elif [[ -f /var/secrets/gpg/gpg.key ]]; then
+            GPG_SIGN_MODE="local"
+            echo "Using static GPG private key from mounted Secret (consider migrating to rgw.vault Transit signing)."
+            export GNUPGHOME="/var/workdir/gnupg"
+            mkdir -p "${GNUPGHOME}"
+            chmod 700 "${GNUPGHOME}"
+            gpg --batch --import /var/secrets/gpg/gpg.key
+            if [[ -f /var/secrets/gpg/gpg.key_id ]]; then
+              GPG_KEY_ID="$(tr -d '\r\n' < /var/secrets/gpg/gpg.key_id)"
+            else
+              GPG_KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
+            fi
+            if [[ -f /var/secrets/gpg/gpg.passphrase ]]; then
+              GPG_PASSPHRASE_FILE="/var/secrets/gpg/gpg.passphrase"
+            fi
+            gpg --armor --export "${GPG_KEY_ID}" > "${STAGE_ROOT}/release.asc"
+          else
+            echo "ERROR: rgw.gpgSign=true but neither spec.data.rgw.vault.address nor /var/secrets/gpg/gpg.key is configured" >&2
             exit 1
           fi
-          export GNUPGHOME="/var/workdir/gnupg"
-          mkdir -p "${GNUPGHOME}"
-          chmod 700 "${GNUPGHOME}"
-          gpg --batch --import /var/secrets/gpg/gpg.key
-          if [[ -f /var/secrets/gpg/gpg.key_id ]]; then
-            GPG_KEY_ID="$(tr -d '\r\n' < /var/secrets/gpg/gpg.key_id)"
-          else
-            GPG_KEY_ID="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')"
-          fi
-          if [[ -f /var/secrets/gpg/gpg.passphrase ]]; then
-            GPG_PASSPHRASE_FILE="/var/secrets/gpg/gpg.passphrase"
-          fi
-          gpg --armor --export "${GPG_KEY_ID}" > "${STAGE_ROOT}/release.asc"
+
           KEY_S3_URI="s3://${RGW_BUCKET}/${RGW_PREFIX:+${RGW_PREFIX}/}keys/release.asc"
           aws "${AWS_ARGS[@]}" s3 cp "${STAGE_ROOT}/release.asc" "${KEY_S3_URI}" "${S3_SYNC_EXTRA[@]}"
           echo "Published public GPG key to ${KEY_S3_URI}"
@@ -243,15 +315,24 @@ spec:
         sign_rpms() {
           local dir="$1"
           [[ "${RGW_GPG_SIGN}" == "true" ]] || return 0
-          local pass_args=()
-          if [[ -n "${GPG_PASSPHRASE_FILE}" ]]; then
-            pass_args=(--pinentry-mode loopback --passphrase-file "${GPG_PASSPHRASE_FILE}")
+          if [[ "${GPG_SIGN_MODE}" == "vault" ]]; then
+            find "${dir}" -type f -name '*.rpm' -print0 | while IFS= read -r -d '' rpm_file; do
+              rpmsign --define "_gpg_name ${GPG_KEY_ID}" \
+                  --define "__gpg /usr/local/bin/vault-gpg-sign" \
+                  --define "__gpg_sign_cmd %{__gpg} vault-gpg-sign sign-binary %{__plaintext_filename} %{__signature_filename}" \
+                  --addsign "${rpm_file}"
+            done
+          else
+            local pass_args=()
+            if [[ -n "${GPG_PASSPHRASE_FILE}" ]]; then
+              pass_args=(--pinentry-mode loopback --passphrase-file "${GPG_PASSPHRASE_FILE}")
+            fi
+            find "${dir}" -type f -name '*.rpm' -print0 | while IFS= read -r -d '' rpm_file; do
+              rpmsign --define "_gpg_name ${GPG_KEY_ID}" \
+                  --define "__gpg_sign_cmd %{__gpg} gpg --batch --no-verbose --no-armor --no-secmem-warning ${pass_args[*]} -u '%{_gpg_name}' -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}" \
+                  --addsign "${rpm_file}"
+            done
           fi
-          find "${dir}" -type f -name '*.rpm' -print0 | while IFS= read -r -d '' rpm_file; do
-            rpmsign --define "_gpg_name ${GPG_KEY_ID}" \
-                --define "__gpg_sign_cmd %{__gpg} gpg --batch --no-verbose --no-armor --no-secmem-warning ${pass_args[*]} -u '%{_gpg_name}' -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}" \
-                --addsign "${rpm_file}"
-          done
         }
 
         extract_oci_arch() {
@@ -344,14 +425,19 @@ spec:
             )
 
             if [[ "${RGW_GPG_SIGN}" == "true" ]]; then
-              pass_args=()
-              if [[ -n "${GPG_PASSPHRASE_FILE}" ]]; then
-                pass_args=(--pinentry-mode loopback --passphrase-file "${GPG_PASSPHRASE_FILE}")
+              if [[ "${GPG_SIGN_MODE}" == "vault" ]]; then
+                vault-gpg-sign clearsign "${repo_dir}/dists/${codename}/Release" "${repo_dir}/dists/${codename}/InRelease"
+                vault-gpg-sign sign-detached "${repo_dir}/dists/${codename}/Release" "${repo_dir}/dists/${codename}/Release.gpg"
+              else
+                pass_args=()
+                if [[ -n "${GPG_PASSPHRASE_FILE}" ]]; then
+                  pass_args=(--pinentry-mode loopback --passphrase-file "${GPG_PASSPHRASE_FILE}")
+                fi
+                gpg --batch --yes "${pass_args[@]}" -u "${GPG_KEY_ID}" --digest-algo SHA256 \
+                  --clearsign -o "${repo_dir}/dists/${codename}/InRelease" "${repo_dir}/dists/${codename}/Release"
+                gpg --batch --yes "${pass_args[@]}" -u "${GPG_KEY_ID}" --digest-algo SHA256 \
+                  -abs -o "${repo_dir}/dists/${codename}/Release.gpg" "${repo_dir}/dists/${codename}/Release"
               fi
-              gpg --batch --yes "${pass_args[@]}" -u "${GPG_KEY_ID}" --digest-algo SHA256 \
-                --clearsign -o "${repo_dir}/dists/${codename}/InRelease" "${repo_dir}/dists/${codename}/Release"
-              gpg --batch --yes "${pass_args[@]}" -u "${GPG_KEY_ID}" --digest-algo SHA256 \
-                -abs -o "${repo_dir}/dists/${codename}/Release.gpg" "${repo_dir}/dists/${codename}/Release"
             fi
 
             # Upload pool/ blobs first, then dists/<codename>/ metadata atomically last.

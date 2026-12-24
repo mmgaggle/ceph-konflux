@@ -16,6 +16,7 @@ RUN set -eu; \
         dpkg-dev \
         gnupg2 \
         jq \
+        python3 \
         rpm \
         skopeo \
         unzip && \
@@ -26,3 +27,6 @@ RUN set -eu; \
     rm -rf /tmp/aws /tmp/awscliv2.zip && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
+
+COPY vault-gpg-sign.py /usr/local/bin/vault-gpg-sign
+RUN chmod +x /usr/local/bin/vault-gpg-sign

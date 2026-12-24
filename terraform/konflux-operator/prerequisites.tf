@@ -96,6 +96,90 @@ locals {
   }
 
   pac_console_url = var.ui_exposure_mode == "ingress" ? "https://${var.ui_fqdn}" : "https://localhost:${var.ui_node_port}"
+
+  chains_keyless             = var.chains_signing_mode == "keyless"
+  chains_fulcio_issuer_clean = var.chains_fulcio_issuer != null ? trimspace(var.chains_fulcio_issuer) : ""
+  chains_tuf_mirror_clean    = var.chains_tuf_mirror_url != null ? trimspace(var.chains_tuf_mirror_url) : ""
+  chains_mount_sa_token      = local.chains_keyless && var.chains_fulcio_provider == "filesystem"
+
+  tekton_chain_base = {
+    "artifacts.oci.storage"                        = "oci"
+    "artifacts.pipelinerun.enable-deep-inspection" = "true"
+    "artifacts.pipelinerun.format"                 = "in-toto"
+    "artifacts.pipelinerun.storage"                = "oci"
+    "artifacts.taskrun.format"                     = "in-toto"
+    "artifacts.taskrun.storage"                    = ""
+  }
+
+  tekton_chain_signing = merge(
+    local.chains_keyless ? {
+      "artifacts.oci.signer"         = "x509"
+      "artifacts.pipelinerun.signer" = "x509"
+      "signers.x509.fulcio.enabled"  = true
+      "signers.x509.fulcio.address"  = var.chains_fulcio_address
+      "signers.x509.fulcio.provider" = var.chains_fulcio_provider
+      "transparency.enabled"         = "true"
+      "transparency.url"             = var.chains_rekor_url
+    } : {},
+    local.chains_keyless && local.chains_fulcio_issuer_clean != "" ? {
+      "signers.x509.fulcio.issuer" = local.chains_fulcio_issuer_clean
+    } : {},
+    local.chains_mount_sa_token ? {
+      "signers.x509.identity.token.file" = "/var/run/sigstore/cosign/oidc-token"
+    } : {},
+    local.chains_keyless && local.chains_tuf_mirror_clean != "" ? {
+      "signers.x509.tuf.mirror.url" = local.chains_tuf_mirror_clean
+    } : {},
+    !local.chains_keyless ? {
+      "transparency.enabled" = "false"
+    } : {},
+  )
+
+  tekton_chain_options = merge(
+    {
+      disabled = false
+    },
+    local.chains_mount_sa_token ? {
+      deployments = {
+        "tekton-chains-controller" = {
+          spec = {
+            template = {
+              spec = {
+                volumes = [
+                  {
+                    name = "oidc-info"
+                    projected = {
+                      sources = [
+                        {
+                          serviceAccountToken = {
+                            audience          = var.chains_oidc_audience
+                            expirationSeconds = 600
+                            path              = "oidc-token"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+                containers = [
+                  {
+                    name = "tekton-chains-controller"
+                    volumeMounts = [
+                      {
+                        name      = "oidc-info"
+                        mountPath = "/var/run/sigstore/cosign"
+                        readOnly  = true
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    } : {},
+  )
 }
 
 resource "kubectl_manifest" "tekton_operator_crds_and_ns" {
@@ -159,18 +243,13 @@ resource "kubectl_manifest" "tekton_config" {
         keep      = 100
         schedule  = "0 8 * * *"
       }
-      chain = {
-        "artifacts.oci.storage"                        = "oci"
-        "artifacts.pipelinerun.enable-deep-inspection" = "true"
-        "artifacts.pipelinerun.format"                 = "in-toto"
-        "artifacts.pipelinerun.storage"                = "oci"
-        "artifacts.taskrun.format"                     = "in-toto"
-        "artifacts.taskrun.storage"                    = ""
-        "transparency.enabled"                         = "false"
-        options = {
-          disabled = false
-        }
-      }
+      chain = merge(
+        local.tekton_chain_base,
+        local.tekton_chain_signing,
+        {
+          options = local.tekton_chain_options
+        },
+      )
       result = {
         disabled = false
       }
@@ -214,7 +293,7 @@ resource "kubectl_manifest" "tekton_config" {
 # -----------------------------------------------------------------------------
 
 locals {
-  bootstrap_chains       = var.install_tekton && var.configure_tekton_chains_rbac
+  bootstrap_chains       = var.install_tekton && var.configure_tekton_chains_rbac && var.chains_signing_mode == "secret"
   chains_extra_namespace = var.tekton_target_namespace == "openshift-pipelines" ? "" : "openshift-pipelines"
 }
 

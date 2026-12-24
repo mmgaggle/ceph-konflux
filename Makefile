@@ -6,7 +6,7 @@ PREFETCH_CACHE ?= $(CURDIR)/.cache/prefetch
 
 RPM_TARGETS := squid-c9s tentacle-c9s tentacle-rocky10
 APT_TARGETS := squid-ubuntu2204 tentacle-ubuntu2204 tentacle-ubuntu2404
-TF_DIRS := terraform/konflux-operator terraform/rgw-oidc
+TF_DIRS := terraform/konflux-operator terraform/rgw-oidc terraform/vault-gpg
 
 .PHONY: help lockfiles lockfiles-rpm lockfiles-apt validate tf-fmt tf-validate switch-to-rgw-dry-run \
         build-pkg-git \

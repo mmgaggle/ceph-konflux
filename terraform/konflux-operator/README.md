@@ -8,7 +8,7 @@ Installs the upstream **[Konflux Operator](https://github.com/konflux-ci/konflux
    - `cert-manager` (`v1.21.4`) and `trust-manager` (`v0.24.0`) via Jetstack Helm charts (`install_cert_manager`, `install_trust_manager`).
    - Prometheus Operator `ServiceMonitor` CRD (`install_prometheus_crds`, needed when `enable_component_metrics = true`).
    - Upstream Tekton Operator (`v0.81.1`) + `TektonConfig` enabling Pipelines, Triggers, Chains (`in-toto` + OCI storage + deep inspection), Results, and Pipelines-as-Code (`install_tekton`).
-   - Tekton Chains cosign signing keypair bootstrap Job + `public-key` Secret mirrored into `openshift-pipelines` for Conforma verification (`configure_tekton_chains_rbac`).
+   - Tekton Chains signing mode (`chains_signing_mode`): `"secret"` (default — bootstraps `signing-secrets` + `openshift-pipelines/public-key` for offline/Kind clusters) or `"keyless"` (Sigstore Fulcio + Rekor + projected Kubernetes ServiceAccount JWT with zero `signing-secrets` in etcd — see [docs/keyless-slsa.md](../../docs/keyless-slsa.md)).
 2. **Konflux Operator & `Konflux` CR (`operator.tf`):**
    - Fetches `konflux-ci/konflux-ci` `install.yaml` (or reads a local file via `konflux_install_manifest_file` for air-gapped installs), applies CRDs & `konflux-operator` Namespace first, then RBAC/Deployment/Issuer/Certificate with Server-Side Apply and rollout wait.
    - Optionally creates the `github-client` OAuth Secret in `konflux-ui` and configures Dex GitHub login.

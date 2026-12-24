@@ -95,9 +95,65 @@ variable "tekton_target_namespace" {
 }
 
 variable "configure_tekton_chains_rbac" {
-  description = "Bootstrap Tekton Chains cosign signing-secrets keypair and public-key Secret (mirrored into openshift-pipelines for Conforma compatibility)."
+  description = "Bootstrap Tekton Chains cosign signing-secrets keypair and public-key Secret when chains_signing_mode = 'secret' (ignored in 'keyless' mode)."
   type        = bool
   default     = true
+}
+
+variable "chains_signing_mode" {
+  description = <<-EOT
+    Tekton Chains SLSA attestation signing mode:
+      - 'secret'  : traditional cluster cosign keypair Secret (default; works offline / on local Kind without Fulcio/Rekor).
+      - 'keyless' : Sigstore keyless signing via Fulcio + Rekor + OIDC (eliminates signing-secrets from etcd).
+  EOT
+  type        = string
+  default     = "secret"
+
+  validation {
+    condition     = contains(["secret", "keyless"], var.chains_signing_mode)
+    error_message = "chains_signing_mode must be 'secret' or 'keyless'."
+  }
+}
+
+variable "chains_fulcio_address" {
+  description = "Fulcio CA URL used when chains_signing_mode = 'keyless' (public Sigstore or private RHTAS/Fulcio)."
+  type        = string
+  default     = "https://fulcio.sigstore.dev"
+}
+
+variable "chains_fulcio_issuer" {
+  description = "Optional OIDC issuer URL passed to Tekton Chains signers.x509.fulcio.issuer when chains_signing_mode = 'keyless' (null lets Fulcio derive from the token)."
+  type        = string
+  default     = null
+}
+
+variable "chains_fulcio_provider" {
+  description = "Tekton Chains OIDC token provider in keyless mode: 'filesystem' (projected K8s ServiceAccount JWT), 'spiffe', 'google', or 'github'."
+  type        = string
+  default     = "filesystem"
+
+  validation {
+    condition     = contains(["filesystem", "spiffe", "google", "github"], var.chains_fulcio_provider)
+    error_message = "chains_fulcio_provider must be one of 'filesystem', 'spiffe', 'google', or 'github'."
+  }
+}
+
+variable "chains_oidc_audience" {
+  description = "Projected Kubernetes ServiceAccount token audience mounted on tekton-chains-controller when chains_signing_mode = 'keyless' and chains_fulcio_provider = 'filesystem'."
+  type        = string
+  default     = "sigstore"
+}
+
+variable "chains_rekor_url" {
+  description = "Rekor transparency log URL used when chains_signing_mode = 'keyless' (public Sigstore or private RHTAS/Rekor)."
+  type        = string
+  default     = "https://rekor.sigstore.dev"
+}
+
+variable "chains_tuf_mirror_url" {
+  description = "Optional custom TUF mirror URL for private Sigstore / RHTAS deployments (null uses public Sigstore TUF root)."
+  type        = string
+  default     = null
 }
 
 variable "pac_application_name" {

@@ -1,0 +1,26 @@
+# Kustomize overlay enabling Sigstore keyless (Fulcio + Rekor + OIDC) Conforma
+# verification on both EnterpriseContractPolicy CRs (ceph-policy and
+# ceph-packages-policy), replacing the static k8s://openshift-pipelines/public-key
+# reference with spec.rekorUrl and spec.identity.{subject,issuer}.
+#
+# Customize patch-keyless-policy.yaml with your cluster's OIDC issuer and
+# Tekton Chains namespace before applying:
+#   kubectl apply -k konflux/managed/keyless-slsa
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ceph-release-tenant
+resources:
+  - ..
+patches:
+  - path: patch-keyless-policy.yaml
+    target:
+      group: appstudio.redhat.com
+      version: v1alpha1
+      kind: EnterpriseContractPolicy
+      name: ceph-policy
+  - path: patch-keyless-policy.yaml
+    target:
+      group: appstudio.redhat.com
+      version: v1alpha1
+      kind: EnterpriseContractPolicy
+      name: ceph-packages-policy

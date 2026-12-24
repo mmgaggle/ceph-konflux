@@ -23,6 +23,16 @@ output "tekton_namespace" {
   value       = var.tekton_target_namespace
 }
 
+output "chains_signing_mode" {
+  description = "Configured Tekton Chains SLSA signing mode ('secret' or 'keyless')."
+  value       = var.chains_signing_mode
+}
+
+output "chains_certificate_identity" {
+  description = "Expected Fulcio SAN URI identity for Conforma keyless verification when chains_signing_mode = 'keyless' (null in 'secret' mode)."
+  value       = var.chains_signing_mode == "keyless" ? "https://kubernetes.io/namespaces/${var.tekton_target_namespace}/serviceaccounts/tekton-chains-controller" : null
+}
+
 output "tenant_namespace" {
   description = "Created Ceph developer tenant namespace (null if create_ceph_namespaces = false)."
   value       = var.create_ceph_namespaces ? kubernetes_namespace_v1.ceph_tenant[0].metadata[0].name : null

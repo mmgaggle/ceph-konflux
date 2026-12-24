@@ -13,6 +13,16 @@ install_prometheus_crds      = true
 install_tekton               = true
 configure_tekton_chains_rbac = true
 
+# Tekton Chains SLSA attestation signing:
+#   "secret"  = cluster cosign keypair (default; works offline / on local Kind)
+#   "keyless" = Sigstore Fulcio + Rekor + projected K8s ServiceAccount OIDC JWT
+chains_signing_mode    = "secret"
+chains_fulcio_address  = "https://fulcio.sigstore.dev"
+chains_fulcio_provider = "filesystem"
+chains_rekor_url       = "https://rekor.sigstore.dev"
+# chains_fulcio_issuer = "https://oidc.konflux.example.com"
+# chains_tuf_mirror_url = "https://tuf.sigstore.example.com"
+
 # UI Exposure: "ingress" (production) or "nodeport" (local Kind/dev)
 ui_exposure_mode      = "ingress"
 ui_fqdn               = "konflux.example.com"

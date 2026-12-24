@@ -1,0 +1,23 @@
+# Copy to terraform.tfvars (never commit Vault tokens — export VAULT_TOKEN
+# in your environment when running Terraform).
+
+vault_address           = "https://vault.example.com"
+konflux_oidc_issuer_url = "https://oidc.konflux.example.com" # kubectl get --raw /.well-known/openid-configuration | jq -r .issuer
+vault_jwt_audience      = "vault"
+
+# Optional: CA bundle for Vault to verify a self-hosted Kubernetes OIDC issuer
+# oidc_discovery_ca_pem_file = "./k8s-ca.crt"
+
+jwt_auth_path              = "jwt-konflux"
+transit_mount_path         = "transit-ceph-gpg"
+managed_namespace          = "ceph-release-tenant"
+staging_service_account    = "ceph-release-sa"
+production_service_account = "ceph-release-sa"
+
+staging_key_name     = "ceph-pkg-staging"
+production_key_name  = "ceph-pkg-production"
+staging_role_name    = "konflux-ceph-gpg-staging"
+production_role_name = "konflux-ceph-gpg-production"
+key_type             = "rsa-4096"
+token_ttl            = 900
+token_max_ttl        = 3600
