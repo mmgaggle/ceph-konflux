@@ -18,6 +18,11 @@ spec:
       prefix: staging
       region: default
       publicRead: true
+      # Keyless OIDC STS authentication (provisioned via terraform/rgw-oidc).
+      # Omit roleArn only if falling back to a static ceph-rgw-s3-credentials Secret.
+      roleArn: arn:aws:iam:::role/konflux-ceph-pkg-staging
+      oidcAudience: ceph-rgw-sts
+      sessionDurationSeconds: 3600
       # Set gpgSign: true once the ceph-pkg-signing-key Secret is provisioned.
       gpgSign: true
     mapping:

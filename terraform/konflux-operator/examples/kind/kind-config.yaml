@@ -1,0 +1,49 @@
+# Kind cluster configuration for local ceph-konflux development.
+# Modeled on upstream konflux-ci/konflux-ci v0.2.2 kind-config.yaml with an
+# explicit port mapping for Standalone RGW (localhost:7480 -> NodePort 30480)
+# and an explicit Kubernetes OIDC issuer for keyless RGW STS testing.
+#
+# Usage:
+#   kind create cluster --name ceph-konflux --config kind-config.yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+      - |
+        kind: KubeletConfiguration
+        serializeImagePulls: false
+        maxParallelImagePulls: 10
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            service-account-issuer: https://kubernetes.default.svc
+            service-account-jwks-uri: https://kubernetes.default.svc/openid/v1/jwks
+        etcd:
+          local:
+            extraArgs:
+              heartbeat-interval: "500"
+              election-timeout: "5000"
+    extraPortMappings:
+      # Konflux UI (HTTPS via NodePort 30011 -> https://localhost:9443)
+      - containerPort: 30011
+        hostPort: 9443
+        protocol: TCP
+      # Konflux internal OCI registry (NodePort 30001 -> localhost:5001)
+      - containerPort: 30001
+        hostPort: 5001
+        protocol: TCP
+      # Pipelines-as-Code controller webhook (NodePort 30012 -> localhost:8180)
+      - containerPort: 30012
+        hostPort: 8180
+        protocol: TCP
+      # Standalone Ceph RGW S3 + IAM/STS (NodePort 30480 -> http://localhost:7480)
+      - containerPort: 30480
+        hostPort: 7480
+        protocol: TCP

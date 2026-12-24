@@ -1,0 +1,52 @@
+# Copy to terraform.tfvars (never commit OAuth client secrets — prefer
+# TF_VAR_github_client_secret environment variable).
+
+kubeconfig_path = "~/.kube/config"
+# kubeconfig_context = "my-konflux-cluster"
+
+konflux_version = "v0.2.2"
+
+# Set any of these to false on OpenShift or clusters where they are pre-installed.
+install_cert_manager         = true
+install_trust_manager        = true
+install_prometheus_crds      = true
+install_tekton               = true
+configure_tekton_chains_rbac = true
+
+# UI Exposure: "ingress" (production) or "nodeport" (local Kind/dev)
+ui_exposure_mode      = "ingress"
+ui_fqdn               = "konflux.example.com"
+ui_ingress_class      = "nginx"
+ui_tls_cluster_issuer = "letsencrypt-prod"
+
+# Optional GitHub OAuth login via Dex (set TF_VAR_github_client_secret in env)
+# github_client_id    = "Ov23liXXXXXXXXXXXXXX"
+# github_allowed_orgs = ["ceph"]
+
+konflux_environment      = "production"
+konflux_visibility       = "public"
+enable_image_controller  = true
+enable_internal_registry = false
+enable_default_tenant    = false
+enable_component_metrics = true
+
+# Ceph-Konflux namespaces + RGW OIDC discovery helper
+create_ceph_namespaces     = true
+tenant_namespace           = "ceph-tenant"
+managed_namespace          = "ceph-release-tenant"
+tenant_maintainer_groups   = ["ceph:maintainers"]
+enable_oidc_discovery_rbac = false
+# rgw_ca_certificate_file  = "../rgw-oidc/rgw-ca.crt"
+
+# Development flag: deploy Standalone Ceph RGW (icr.io/cpopen/ibm-ceph/rgw-standalone-rhel10)
+# on a ReadWriteOnce PVC (POSIX backend, zero MONs/OSDs). With dev_rgw_enable_sts = true
+# (default), it enables STS + OIDC admin caps so you can run terraform/rgw-oidc directly
+# against it for full keyless OIDC STS testing (zero static Secrets in managed_namespace).
+dev_standalone_rgw         = false
+dev_rgw_enable_sts         = true
+dev_rgw_verify_jwks_tls    = true
+dev_rgw_storage_size       = "20Gi"
+dev_rgw_bucket_name        = "ceph-packages"
+dev_rgw_ci_expiration_days = 7
+# dev_rgw_user_quota_max_size = "18G"
+# dev_rgw_ingress_fqdn        = "rgw-dev.example.com"

@@ -1,0 +1,19 @@
+# Optional Kubernetes RBAC for self-hosted / vanilla clusters where unauthenticated
+# OIDC discovery (/.well-known/openid-configuration and /openid/v1/jwks) is not
+# already exposed to Ceph RGW.
+#
+# Apply on the Konflux Kubernetes cluster ONLY if Ceph RGW gets HTTP 401/403
+# when fetching <konflux_oidc_issuer_url>/.well-known/openid-configuration.
+# (Managed OpenShift/EKS/GKE clusters typically expose OIDC discovery publicly.)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ceph-rgw-oidc-issuer-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:service-account-issuer-discovery
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:unauthenticated

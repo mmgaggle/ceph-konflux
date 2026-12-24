@@ -1,0 +1,25 @@
+# Copy to terraform.tfvars (never commit real admin credentials — prefer
+# RADOSGW_ACCESS_KEY and RADOSGW_SECRET_KEY environment variables).
+
+rgw_endpoint            = "https://rgw.example.com"
+konflux_oidc_issuer_url = "https://kubernetes.default.svc.cluster.local" # Replace with your cluster's reachable OIDC issuer URL
+oidc_audience           = "ceph-rgw-sts"
+
+# Optional: pin SHA-1 thumbprint(s) manually instead of auto-fetching via tls_certificate
+# oidc_thumbprints = ["0123456789abcdef0123456789abcdef01234567"]
+
+managed_namespace          = "ceph-release-tenant"
+staging_service_account    = "ceph-release-sa"
+production_service_account = "ceph-release-sa"
+
+bucket_name          = "ceph-packages"
+staging_prefix       = "staging"
+production_prefix    = "releases"
+# Optional: set ci_bucket_name = "ceph-packages-ci" (and optionally ci_prefix = "")
+# to use a dedicated CI bucket with 7-day whole-bucket lifecycle expiration instead
+# of the ci/ prefix inside bucket_name.
+# ci_bucket_name     = "ceph-packages-ci"
+ci_prefix            = "ci"
+ci_expiration_days   = 7
+public_read_packages = true
+max_session_duration = 3600

@@ -41,7 +41,16 @@ spec:
     - name: rgwCredentialsSecret
       type: string
       default: ceph-rgw-s3-credentials
-      description: Secret with keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (optional ca-bundle.crt).
+      description: >-
+        Optional legacy fallback Secret with static AWS_ACCESS_KEY_ID and
+        AWS_SECRET_ACCESS_KEY (unused when spec.data.rgw.roleArn is set for
+        keyless OIDC STS authentication).
+    - name: rgwCaConfigMap
+      type: string
+      default: ceph-rgw-ca-bundle
+      description: >-
+        Optional ConfigMap with key ca-bundle.crt for verifying a private Ceph
+        RGW TLS CA (ignored if the ConfigMap does not exist).
     - name: gpgSigningKeySecret
       type: string
       default: ceph-pkg-signing-key
@@ -52,9 +61,23 @@ spec:
   volumes:
     - name: workdir
       emptyDir: {}
+    - name: rgw-oidc-token
+      projected:
+        sources:
+          - serviceAccountToken:
+              # Must match var.oidc_audience in terraform/rgw-oidc/variables.tf
+              # and spec.data.rgw.oidcAudience in the ReleasePlanAdmission.
+              audience: ceph-rgw-sts
+              expirationSeconds: 3600
+              path: token
+    - name: rgw-ca-bundle
+      configMap:
+        name: $(params.rgwCaConfigMap)
+        optional: true
     - name: rgw-credentials
       secret:
         secretName: $(params.rgwCredentialsSecret)
+        optional: true
     - name: gpg-signing-key
       secret:
         secretName: $(params.gpgSigningKeySecret)
@@ -85,6 +108,12 @@ spec:
       # dpkg-dev, apt-utils, and gnupg2 (or build a dedicated release-tools image).
       image: quay.io/konflux-ci/release-service-utils@sha256:1ce2457923e826e961f45b3baf1f060145f15f07d476065b4342068ab6e67430
       volumeMounts:
+        - name: rgw-oidc-token
+          mountPath: /var/run/secrets/rgw-oidc
+          readOnly: true
+        - name: rgw-ca-bundle
+          mountPath: /var/secrets/rgw-ca
+          readOnly: true
         - name: rgw-credentials
           mountPath: /var/secrets/rgw
           readOnly: true
@@ -100,6 +129,8 @@ spec:
           value: $(params.dataPath)
         - name: RESULT_PUBLISHED_REPOS
           value: $(results.PUBLISHED_REPOS.path)
+        - name: TASKRUN_NAME
+          value: $(context.taskRun.name)
       script: |
         #!/usr/bin/env bash
         set -euo pipefail
@@ -109,9 +140,6 @@ spec:
         STAGE_ROOT="/var/workdir/rgw-stage"
         mkdir -p "${STAGE_ROOT}"
 
-        # Load Ceph RGW S3 credentials from mounted Kubernetes Secret.
-        export AWS_ACCESS_KEY_ID="$(tr -d '\r\n' < /var/secrets/rgw/AWS_ACCESS_KEY_ID)"
-        export AWS_SECRET_ACCESS_KEY="$(tr -d '\r\n' < /var/secrets/rgw/AWS_SECRET_ACCESS_KEY)"
         export AWS_EC2_METADATA_DISABLED="true"
         # Required for AWS CLI v2.23+ / botocore 1.36+ compatibility with Ceph RGW S3.
         export AWS_REQUEST_CHECKSUM_CALCULATION="when_required"
@@ -123,6 +151,8 @@ spec:
         RGW_REGION="$(jq -r '.rgw.region // "default"' "${DATA_FILE}")"
         RGW_PUBLIC="$(jq -r '.rgw.publicRead // true' "${DATA_FILE}")"
         RGW_GPG_SIGN="$(jq -r '.rgw.gpgSign // false' "${DATA_FILE}")"
+        RGW_ROLE_ARN="$(jq -r '.rgw.roleArn // ""' "${DATA_FILE}")"
+        RGW_SESSION_DURATION="$(jq -r '.rgw.sessionDurationSeconds // 3600' "${DATA_FILE}")"
         export AWS_DEFAULT_REGION="${RGW_REGION}"
 
         # Configure path-style addressing for Ceph RGW endpoints.
@@ -135,8 +165,41 @@ spec:
         EOF
 
         AWS_ARGS=(--endpoint-url "${RGW_ENDPOINT}")
-        if [[ -f /var/secrets/rgw/ca-bundle.crt ]]; then
+        if [[ -f /var/secrets/rgw-ca/ca-bundle.crt ]]; then
+          AWS_ARGS+=(--ca-bundle /var/secrets/rgw-ca/ca-bundle.crt)
+        elif [[ -f /var/secrets/rgw/ca-bundle.crt ]]; then
           AWS_ARGS+=(--ca-bundle /var/secrets/rgw/ca-bundle.crt)
+        fi
+
+        # Authenticate to Ceph RGW:
+        #   1. Preferred (keyless): exchange projected Kubernetes ServiceAccount OIDC JWT
+        #      for short-lived STS credentials via AssumeRoleWithWebIdentity.
+        #   2. Legacy fallback: static AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY Secret.
+        if [[ -n "${RGW_ROLE_ARN}" ]]; then
+          OIDC_TOKEN_FILE="/var/run/secrets/rgw-oidc/token"
+          if [[ ! -s "${OIDC_TOKEN_FILE}" ]]; then
+            echo "ERROR: rgw.roleArn is set (${RGW_ROLE_ARN}) but ${OIDC_TOKEN_FILE} is missing or empty" >&2
+            exit 1
+          fi
+          SESSION_NAME="$(printf 'konflux-%s' "${TASKRUN_NAME:-release}" | tr -cd 'A-Za-z0-9_=,.@-' | cut -c1-64)"
+          echo "Assuming Ceph RGW IAM role ${RGW_ROLE_ARN} via OIDC WebIdentity (session=${SESSION_NAME})..."
+          STS_JSON="$(aws "${AWS_ARGS[@]}" --no-sign-request sts assume-role-with-web-identity \
+            --role-arn "${RGW_ROLE_ARN}" \
+            --role-session-name "${SESSION_NAME}" \
+            --web-identity-token "file://${OIDC_TOKEN_FILE}" \
+            --duration-seconds "${RGW_SESSION_DURATION}" \
+            --output json)"
+          export AWS_ACCESS_KEY_ID="$(jq -er '.Credentials.AccessKeyId' <<< "${STS_JSON}")"
+          export AWS_SECRET_ACCESS_KEY="$(jq -er '.Credentials.SecretAccessKey' <<< "${STS_JSON}")"
+          export AWS_SESSION_TOKEN="$(jq -er '.Credentials.SessionToken' <<< "${STS_JSON}")"
+          unset STS_JSON
+        elif [[ -f /var/secrets/rgw/AWS_ACCESS_KEY_ID && -f /var/secrets/rgw/AWS_SECRET_ACCESS_KEY ]]; then
+          echo "Using static Ceph RGW S3 credentials from mounted Secret (consider migrating to rgw.roleArn OIDC STS)."
+          export AWS_ACCESS_KEY_ID="$(tr -d '\r\n' < /var/secrets/rgw/AWS_ACCESS_KEY_ID)"
+          export AWS_SECRET_ACCESS_KEY="$(tr -d '\r\n' < /var/secrets/rgw/AWS_SECRET_ACCESS_KEY)"
+        else
+          echo "ERROR: Neither spec.data.rgw.roleArn (OIDC STS) nor static /var/secrets/rgw credentials are configured" >&2
+          exit 1
         fi
         S3_SYNC_EXTRA=()
         if [[ "${RGW_PUBLIC}" == "true" ]]; then

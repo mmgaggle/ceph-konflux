@@ -1,12 +1,14 @@
 CONTAINER_ENGINE ?= podman
+TERRAFORM ?= terraform
 IMAGE_PREFIX ?= localhost/ceph-konflux
 LOCAL_ARCH ?= amd64
 PREFETCH_CACHE ?= $(CURDIR)/.cache/prefetch
 
 RPM_TARGETS := squid-c9s tentacle-c9s tentacle-rocky10
 APT_TARGETS := squid-ubuntu2204 tentacle-ubuntu2204 tentacle-ubuntu2404
+TF_DIRS := terraform/konflux-operator terraform/rgw-oidc
 
-.PHONY: help lockfiles lockfiles-rpm lockfiles-apt validate switch-to-rgw-dry-run \
+.PHONY: help lockfiles lockfiles-rpm lockfiles-apt validate tf-fmt tf-validate switch-to-rgw-dry-run \
         build-squid-c9s build-tentacle-c9s build-tentacle-rocky10 \
         build-squid-ubuntu2204 build-tentacle-ubuntu2204 build-tentacle-ubuntu2404 \
         build-rgw-publisher \
@@ -19,7 +21,9 @@ help:
 	@echo "  make lockfiles-rpm                 Regenerate rpms.lock.yaml ($(RPM_TARGETS))"
 	@echo "  make lockfiles-apt                 Regenerate artifacts.lock.yaml ($(APT_TARGETS))"
 	@echo "Validation & RGW tooling:"
-	@echo "  make validate                      Validate all Stage-1, RGW release, and Stage-2 configs"
+	@echo "  make validate                      Validate all Stage-1, RGW release, Terraform, and Stage-2 configs"
+	@echo "  make tf-fmt                        Format all Terraform files under terraform/"
+	@echo "  make tf-validate                   Run terraform fmt -check, init -backend=false, and validate for all modules"
 	@echo "  make build-rgw-publisher           Build local Ceph RGW release-publisher tooling image"
 	@echo "  make switch-to-rgw-dry-run RGW_URL=https://rgw.example.com/ceph-packages/staging"
 	@echo "Local Stage-2 builds & smoke tests:"
@@ -37,6 +41,17 @@ lockfiles-apt:
 
 validate:
 	python3 ./hack/validate.py
+
+tf-fmt:
+	$(TERRAFORM) -chdir=terraform fmt -recursive
+
+tf-validate:
+	$(TERRAFORM) -chdir=terraform fmt -recursive -check -diff
+	@for dir in $(TF_DIRS); do \
+		echo "==> Validating $$dir"; \
+		$(TERRAFORM) -chdir="$$dir" init -backend=false -input=false && \
+		$(TERRAFORM) -chdir="$$dir" validate || exit 1; \
+	done
 
 switch-to-rgw-dry-run:
 	./hack/switch-to-rgw.py --rgw-url "$(or $(RGW_URL),https://rgw.example.com/ceph-packages/staging)" --dry-run

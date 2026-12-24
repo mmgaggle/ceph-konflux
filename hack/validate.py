@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ ALL_TARGETS = RPM_TARGETS + APT_TARGETS
 EXPECTED_RPM_ARCHES = {"x86_64", "aarch64"}
 EXPECTED_APT_ARCHES = ("amd64", "arm64")
 CHECKSUM_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+IAM_ROLE_ARN_RE = re.compile(r"^arn:aws:iam::[^:]*:role/.+$")
 
 
 def load_yaml_docs(path: pathlib.Path) -> list[dict]:
@@ -70,6 +72,7 @@ def main() -> int:
         list(ROOT.glob(".tekton/**/*.yaml"))
         + list(ROOT.glob("konflux/**/*.yaml"))
         + list(ROOT.glob("packages/**/*.yaml"))
+        + list(ROOT.glob("terraform/**/*.yaml"))
         + [ROOT / t / f for t in RPM_TARGETS for f in ("rpms.in.yaml", "rpms.lock.yaml")]
         + [ROOT / t / f for t in APT_TARGETS for f in ("apt.in.yaml", "artifacts.lock.yaml")]
     )
@@ -310,6 +313,24 @@ def main() -> int:
             if src not in components or dst not in components:
                 errors.append(f"NudgeConfig references unknown component: {src} -> {dst}")
 
+    # Inspect RGW release task for projected OIDC serviceAccountToken & optional static secret.
+    rgw_task_path = ROOT / "konflux/managed/pipelines/tasks/push-packages-to-rgw.yaml"
+    rgw_task_doc = load_yaml_docs(rgw_task_path)[0]
+    rgw_task_volumes = {v["name"]: v for v in rgw_task_doc["spec"].get("volumes", [])}
+    task_oidc_audience = None
+    oidc_vol = rgw_task_volumes.get("rgw-oidc-token", {})
+    for src in oidc_vol.get("projected", {}).get("sources", []):
+        if "serviceAccountToken" in src:
+            task_oidc_audience = src["serviceAccountToken"].get("audience")
+    if not task_oidc_audience:
+        errors.append(
+            f"{rgw_task_path.relative_to(ROOT)}: missing projected serviceAccountToken volume 'rgw-oidc-token'"
+        )
+    if not rgw_task_volumes.get("rgw-credentials", {}).get("secret", {}).get("optional", False):
+        errors.append(
+            f"{rgw_task_path.relative_to(ROOT)}: volume 'rgw-credentials' must set optional: true for keyless OIDC STS"
+        )
+
     # Validate EnterpriseContractPolicies, ReleasePlanAdmissions, and ReleasePlans.
     policies = {
         load_yaml_docs(p)[0]["metadata"]["name"]
@@ -331,6 +352,16 @@ def main() -> int:
             for req_key in ("endpoint", "bucket"):
                 if not rgw_cfg.get(req_key):
                     errors.append(f"{rpa_file.name}: missing spec.data.rgw.{req_key}")
+            role_arn = rgw_cfg.get("roleArn", "")
+            if role_arn:
+                if not IAM_ROLE_ARN_RE.match(role_arn):
+                    errors.append(f"{rpa_file.name}: invalid spec.data.rgw.roleArn '{role_arn}'")
+                rpa_aud = rgw_cfg.get("oidcAudience")
+                if rpa_aud and task_oidc_audience and rpa_aud != task_oidc_audience:
+                    errors.append(
+                        f"{rpa_file.name}: spec.data.rgw.oidcAudience ({rpa_aud}) != "
+                        f"push-packages-to-rgw volume audience ({task_oidc_audience})"
+                    )
             # Verify local pipeline pathInRepo exists.
             ref_params = {p["name"]: p["value"] for p in doc["spec"]["pipeline"]["pipelineRef"].get("params", [])}
             path_in_repo = ref_params.get("pathInRepo", "")
@@ -364,6 +395,44 @@ def main() -> int:
             if script and script.lstrip().startswith("#!/usr/bin/env bash"):
                 check_bash_syntax(script, f"{tekton_file.relative_to(ROOT)}:{step['name']}", errors)
 
+    # 9. Validate Terraform modules (Konflux Operator + Ceph RGW OIDC/STS) presence and formatting.
+    tf_modules = {
+        "terraform/konflux-operator": (
+            "versions.tf",
+            "variables.tf",
+            "prerequisites.tf",
+            "operator.tf",
+            "ceph_bootstrap.tf",
+            "dev_rgw.tf",
+            "outputs.tf",
+            "terraform.tfvars.example",
+        ),
+        "terraform/rgw-oidc": (
+            "versions.tf",
+            "variables.tf",
+            "main.tf",
+            "outputs.tf",
+            "terraform.tfvars.example",
+        ),
+    }
+    for rel_dir, expected_files in tf_modules.items():
+        mod_dir = ROOT / rel_dir
+        for tf_name in expected_files:
+            if not (mod_dir / tf_name).exists():
+                errors.append(f"Missing Terraform file: {rel_dir}/{tf_name}")
+    tf_bin = shutil.which("terraform")
+    tf_root = ROOT / "terraform"
+    if tf_bin and tf_root.exists():
+        proc = subprocess.run(
+            [tf_bin, f"-chdir={tf_root}", "fmt", "-recursive", "-check", "-diff"],
+            text=True,
+            capture_output=True,
+        )
+        if proc.returncode != 0:
+            errors.append(
+                f"Terraform formatting mismatch under terraform/ (run 'make tf-fmt'):\n{proc.stdout.strip()}"
+            )
+
     if errors:
         print("Validation FAILED:", file=sys.stderr)
         for err in errors:
@@ -372,8 +441,8 @@ def main() -> int:
 
     print(
         f"All checks passed ({len(expected_stage1)} Stage-1 package components, "
-        f"{len(expected_stage2)} Stage-2 container components, RGW release pipeline, "
-        f"NudgeConfig, Kustomize, and lockfiles)."
+        f"{len(expected_stage2)} Stage-2 container components, RGW OIDC/STS release pipeline, "
+        f"Terraform Konflux Operator & RGW OIDC modules, NudgeConfig, Kustomize, and lockfiles)."
     )
     return 0
 

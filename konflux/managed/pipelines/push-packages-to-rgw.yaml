@@ -74,7 +74,14 @@ spec:
     - name: rgwCredentialsSecret
       type: string
       default: ceph-rgw-s3-credentials
-      description: Kubernetes Secret in the managed namespace holding RGW S3 credentials.
+      description: >-
+        Optional legacy fallback Secret holding static RGW S3 credentials
+        (unused when spec.data.rgw.roleArn is set for keyless OIDC STS).
+    - name: rgwCaConfigMap
+      type: string
+      default: ceph-rgw-ca-bundle
+      description: >-
+        Optional ConfigMap (key ca-bundle.crt) for custom Ceph RGW TLS CAs.
     - name: gpgSigningKeySecret
       type: string
       default: ceph-pkg-signing-key
@@ -209,5 +216,7 @@ spec:
           value: $(params.releaseCatalogGitRevision)
         - name: rgwCredentialsSecret
           value: $(params.rgwCredentialsSecret)
+        - name: rgwCaConfigMap
+          value: $(params.rgwCaConfigMap)
         - name: gpgSigningKeySecret
           value: $(params.gpgSigningKeySecret)
